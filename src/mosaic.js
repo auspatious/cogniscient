@@ -23,6 +23,7 @@ import { union } from '@turf/union';
  */
 export function groupByDay(items, drawnBbox) {
   const drawnPoly = drawnBbox ? bboxPolygon(drawnBbox) : null;
+  const drawnArea = drawnPoly ? area(drawnPoly) : 0;
   const groups = new Map();
 
   for (const item of items) {
@@ -42,8 +43,12 @@ export function groupByDay(items, drawnBbox) {
       let intersectingIds = null;
       let renderItems = g.items;
       if (drawnPoly) {
+        const [dw, ds, de, dn] = drawnBbox;
         intersectingIds = new Set();
         renderItems = g.items.filter((item) => {
+          // Fast bbox reject when the STAC item carries a bbox (most do).
+          const ib = item.bbox;
+          if (ib && (ib[2] < dw || ib[0] > de || ib[3] < ds || ib[1] > dn)) return false;
           let hit;
           try {
             hit = booleanIntersects(drawnPoly, item);
@@ -61,7 +66,7 @@ export function groupByDay(items, drawnBbox) {
       const sortedItems = [...g.items].sort(
         (a, b) => (a.properties?.['eo:cloud_cover'] ?? 100) - (b.properties?.['eo:cloud_cover'] ?? 100),
       );
-      const coverage = coveragePct(renderItems, drawnPoly);
+      const coverage = coveragePct(renderItems, drawnPoly, drawnArea);
       return { day: g.day, items: sortedItems, renderItems, intersectingIds, meanCloud, coverage };
     })
     .filter((g) => !drawnPoly || g.renderItems.length > 0);
@@ -73,8 +78,8 @@ export function groupByDay(items, drawnBbox) {
 /**
  * % of the drawn box covered by the union of the items' footprints.
  */
-function coveragePct(items, drawnPoly) {
-  if (!drawnPoly) return null;
+function coveragePct(items, drawnPoly, drawnArea) {
+  if (!drawnPoly || !drawnArea) return null;
   let covered = null;
   for (const item of items) {
     try {
@@ -86,5 +91,5 @@ function coveragePct(items, drawnPoly) {
     }
   }
   if (!covered) return 0;
-  return Math.min(100, (area(covered) / area(drawnPoly)) * 100);
+  return Math.min(100, (area(covered) / drawnArea) * 100);
 }

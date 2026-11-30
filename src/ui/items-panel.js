@@ -23,12 +23,21 @@ export function renderItemsPanel(el, { onSelect, onRedraw, isRedrawAvailable, ma
   // Which days have their per-scene dropdown open. UI-only state — not
   // part of the app store, so it survives repaints but not page reload.
   const expandedDays = new Set();
+  let lastGroups = null;
+  let lastPaintKey = null;
 
   function paint() {
     const bbox = state.drawnBbox;
     const groups = state.itemsByDay;
     const selected = state.selectedDay;
     const loading = state.loading;
+    const redrawAvailable = !!(selected && !loading.active && isRedrawAvailable?.());
+
+    // Skip full DOM rebuild on unrelated state emits (e.g. every slider tick).
+    const paintKey = `${bbox ? bbox.join(',') : ''}|${selected ?? ''}|${loading.active}|${loading.done}|${loading.total}|${loading.message}|${redrawAvailable}|${[...expandedDays].sort().join(',')}`;
+    if (groups === lastGroups && paintKey === lastPaintKey) return;
+    lastGroups = groups;
+    lastPaintKey = paintKey;
 
     let body;
     if (groups.length === 0) {
@@ -75,7 +84,7 @@ export function renderItemsPanel(el, { onSelect, onRedraw, isRedrawAvailable, ma
           // Panning can add/remove scenes for the selected day without
           // touching the rendered preview — offer a manual redraw instead
           // of jumping the image out from under the user.
-          const redrawHtml = g.day === selected && !loading.active && isRedrawAvailable?.()
+          const redrawHtml = g.day === selected && redrawAvailable
             ? `<button type="button" class="redraw-btn" data-redraw title="More/different scenes are now available for this day">Redraw</button>`
             : '';
 
