@@ -44,6 +44,10 @@ if (import.meta.env.DEV) {
   window.__set__ = set;
 }
 
+// Toggle button next to the zoom controls, cycling to the *other* basemap.
+// Shows the TARGET basemap (SAT when viewing Map, MAP when viewing Satellite)
+// — click only updates state; setBasemap() itself happens in the subscribe
+// below, so a URL-restored basemap and a click go through the same path.
 function currentBasemap() {
   return BASEMAPS.find((b) => b.id === state.basemap) ?? BASEMAPS[0];
 }
@@ -52,7 +56,7 @@ function nextBasemap() {
   return BASEMAPS[(idx + 1) % BASEMAPS.length];
 }
 const basemapControl = createToggleControl({
-  label: () => currentBasemap().short,
+  label: () => nextBasemap().short,
   title: () => `${currentBasemap().label} — click to switch to ${nextBasemap().label}`,
   onClick: () => set({ basemap: nextBasemap().id }),
 });
@@ -70,7 +74,7 @@ subscribe(() => {
 // cached fetch. Local UI state only, not shareable via URL.
 let previewVisible = true;
 const previewControl = createToggleControl({
-  label: () => (previewVisible ? 'ON' : 'OFF'),
+  label: () => (previewVisible ? 'HIDE' : 'SHOW'),
   title: () => (previewVisible ? 'Preview visible — click to hide' : 'Preview hidden — click to show'),
   onClick: () => {
     previewVisible = !previewVisible;

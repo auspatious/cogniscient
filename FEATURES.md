@@ -196,21 +196,21 @@ behaviour should update this file in the same commit. No drift!
 ## Map
 
 - MapLibre GL with two MapTiler basemaps (`BASEMAPS` in `map.js`) — the
-  dark dataviz style (default, button reads "MAP") and satellite imagery
-  (button reads "SAT") — toggled via a compact button next to the zoom
-  controls (`createToggleControl()`, a small reusable button showing
-  *current* state, also used for the preview-visibility button below).
-  Falls back to OSM raster on style error (e.g. local dev where the
-  MapTiler key is rejected).
+  dark dataviz style (default, button reads "SAT") and satellite imagery
+  (button reads "MAP") — toggled via a compact button next to the zoom
+  controls (`createToggleControl()`, a small reusable button showing the
+  *target/action* clicking will take, also used for the preview-visibility
+  button below). Falls back to OSM raster on style error (e.g. local dev
+  where the MapTiler key is rejected).
   - `map.setStyle()` wipes any source/layer not defined in the new style's
     own JSON — i.e. everything this app adds itself (footprints, drawn
     box, preview overlay). These re-add themselves on `'style.load'`
     (fires on every style change, unlike `'load'`, which fires once ever)
     so switching basemap never loses the current box/preview.
-- A second toggle button (same style) reads "ON"/"OFF" for whether the
-  preview overlay is currently shown, and shows/hides it without
-  discarding the cached fetch — a `visibility` layout-property flip, not a
-  re-render or re-fetch. Local UI state only, not part of the URL.
+- A second toggle button (same style) reads "HIDE"/"SHOW" for the action
+  clicking will take on the preview overlay, and shows/hides it without
+  discarding the cached fetch — the preview layer's visibility is toggled
+  without a re-fetch. Local UI state only, not part of the URL.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in
