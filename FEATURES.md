@@ -104,10 +104,15 @@ behaviour should update this file in the same commit. No drift!
    refetch), named
    `cogniscient-<day>-<bands>-<width>px-<place>.<ext>` where `<bands>`
    describes what's actually in the image — `rgb-<r>-<g>-<b>`,
-   `single-<band>`, or `index-<a>-<b>` — and `<place>` is a
-   reverse-geocoded name (OSM Nominatim, city/region level) for the
-   centre of the drawn box. Geocoding failures are silent: the name is
-   simply omitted.
+   `single-<band>`, or `index-<a>-<b>` — and `<place>` is a scale-aware
+   place name (`placeName()` in `geocode.js`): queries OSM Nominatim
+   `/reverse` across `address,poi,natural,manmade` with `extratags=1`
+   (keeping `zoom=18` up to ~10 km boxes so notable bridges, peaks, beaches,
+   and landmarks surface directly while filtering roads, shops, and
+   timezones), falling back to a bounded Wikidata geo-box lookup (ranked by
+   Wikipedia sitelinks weighted by proximity to the box centre) for
+   off-centre landmarks or open-water/wilderness boxes. Geocoding failures
+   are silent: the name is simply omitted.
    - PNG/JPG save the stretched/colour-mapped *display* pixels, cropped to
      valid data. No georeferencing.
    - TIF saves the **raw** reflectance DN (`rgb`/`single`) or index values
