@@ -3,6 +3,7 @@ import { fromArrayBuffer } from 'geotiff';
 import {
   utmProj, reprojectBbox, projectPoint, unprojectPoint, renderRGBA, cropToValid,
   cropBounds, bboxForCrop, normalizedDifference, bilinearSample, warpItemInto, toGeoTIFFBlob,
+  selectOverview,
 } from '../src/export.js';
 
 describe('utmProj', () => {
@@ -364,6 +365,84 @@ describe('warpItemInto (cross-zone mosaic placement)', () => {
     const arrays = emptyArrays(8, 8);
     warpItemInto(arrays, [syntheticGrid(bbox, 32631, 0)], bbox, toPixel); // all-zero grid
     expect(Array.from(arrays.mask).every((m) => m === 0)).toBe(true);
+  });
+
+  it('fast-path rgb mode matches same-geometry and mixed-resolution grids', () => {
+    const bbox = [10, -0.001, 10.002, 0.001];
+    const centerIdx = 4 * 8 + 4;
+
+    const same = emptyArrays(8, 8);
+    warpItemInto(same, [
+      syntheticGrid(bbox, 32632, 1000, 8),
+      syntheticGrid(bbox, 32632, 2000, 8),
+      syntheticGrid(bbox, 32632, 3000, 8),
+    ], bbox, 'rgb');
+    expect(same.mask[centerIdx]).toBe(1);
+    expect([same.r[centerIdx], same.g[centerIdx], same.b[centerIdx]]).toEqual([1000, 2000, 3000]);
+
+    const mixed = emptyArrays(8, 8);
+    warpItemInto(mixed, [
+      syntheticGrid(bbox, 32632, 1000, 8),
+      syntheticGrid(bbox, 32632, 2000, 4),
+      syntheticGrid(bbox, 32632, 3000, 8),
+    ], bbox, 'rgb');
+    expect(mixed.mask[centerIdx]).toBe(1);
+    expect([mixed.r[centerIdx], mixed.g[centerIdx], mixed.b[centerIdx]]).toEqual([1000, 2000, 3000]);
+  });
+
+  it('fast-path index mode computes (a - b) / (a + b) and preserves zero index values', () => {
+    const bbox = [10, -0.001, 10.002, 0.001];
+    const centerIdx = 4 * 8 + 4;
+
+    const ndvi = emptyArrays(8, 8);
+    warpItemInto(ndvi, [
+      syntheticGrid(bbox, 32632, 800, 8),
+      syntheticGrid(bbox, 32632, 200, 8),
+    ], bbox, 'index');
+    expect(ndvi.mask[centerIdx]).toBe(1);
+    expect(ndvi.r[centerIdx]).toBeCloseTo(0.6, 5);
+
+    const zeroIdx = emptyArrays(8, 8);
+    warpItemInto(zeroIdx, [
+      syntheticGrid(bbox, 32632, 500, 8),
+      syntheticGrid(bbox, 32632, 500, 4), // mixed resolution too
+    ], bbox, 'index');
+    expect(zeroIdx.mask[centerIdx]).toBe(1);
+    expect(zeroIdx.r[centerIdx]).toBeCloseTo(0, 6);
+  });
+
+  it('fast-path single mode skips nodata (0) and keeps brighter overlaps', () => {
+    const bbox = [10, -0.001, 10.002, 0.001];
+    const centerIdx = 4 * 8 + 4;
+    const arrays = emptyArrays(8, 8);
+    warpItemInto(arrays, [syntheticGrid(bbox, 32632, 0, 8)], bbox, 'single');
+    expect(arrays.mask[centerIdx]).toBe(0);
+    warpItemInto(arrays, [syntheticGrid(bbox, 32632, 400, 8)], bbox, 'single');
+    warpItemInto(arrays, [syntheticGrid(bbox, 32632, 200, 8)], bbox, 'single');
+    expect(arrays.r[centerIdx]).toBe(400);
+    warpItemInto(arrays, [syntheticGrid(bbox, 32632, 700, 8)], bbox, 'single');
+    expect(arrays.r[centerIdx]).toBe(700);
+  });
+});
+
+describe('selectOverview', () => {
+  const pyramid = [
+    { width: 686, resX: 160, resY: 160 },
+    { width: 1372, resX: 80, resY: 80 },
+    { width: 2745, resX: 40, resY: 40 },
+    { width: 5490, resX: 20, resY: 20 },
+    { width: 10980, resX: 10, resY: 10 },
+  ];
+
+  it('picks the coarsest overview still at least as fine as desired resolution', () => {
+    expect(selectOverview(pyramid, 50, 50).resX).toBe(40);
+    expect(selectOverview(pyramid, 100, 100).resX).toBe(80);
+    expect(selectOverview(pyramid, 200, 200).resX).toBe(160);
+  });
+
+  it('picks native resolution when requested resolution matches or exceeds native', () => {
+    expect(selectOverview(pyramid, 10, 10).resX).toBe(10);
+    expect(selectOverview(pyramid, 5, 5).resX).toBe(10);
   });
 });
 
