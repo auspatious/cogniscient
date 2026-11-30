@@ -209,8 +209,8 @@ behaviour should update this file in the same commit. No drift!
     so switching basemap never loses the current box/preview.
 - A second toggle button (same style) reads "HIDE"/"SHOW" for the action
   clicking will take on the preview overlay, and shows/hides it without
-  discarding the cached fetch — a `visibility` layout-property flip, not a
-  re-render or re-fetch. Local UI state only, not part of the URL.
+  discarding the cached fetch — the preview layer's visibility is toggled
+  without a re-fetch. Local UI state only, not part of the URL.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in

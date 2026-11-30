@@ -5,8 +5,9 @@ import { createMap, BASEMAPS, setBasemap, createToggleControl } from './map.js';
 import { searchItems } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
+import { createPreviewLayer } from './preview-layer.js';
 import { groupByDay } from './mosaic.js';
-import { streamComposite, renderRGBA, toBlob, toBlobURL, cropToValid, toGeoTIFFBlob } from './export.js';
+import { streamComposite, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlob } from './export.js';
 import { outputSize } from './overviews.js';
 import { placeName } from './geocode.js';
 import { renderSearchPanel } from './ui/search-panel.js';
@@ -24,10 +25,7 @@ import { activeBands, exportBaseFilename } from './filename.js';
 /* ── Map + panels ─────────────────────────────────────────────────────── */
 
 // Restore shareable state from the URL. bbox/selected_datetime need the
-// map's style to be loaded first (see the map.on('load', ...) handler
-// below) — applied there. Everything else — including basemap, needed for
-// the map's *initial* style — is safe to apply now, before the map/panels
-// are created.
+// map's style to be loaded first (applied in map.on('load', ...)).
 const urlState = parseParams(location.search);
 {
   const patch = urlStateToPatch(urlState, state.viz);
@@ -36,6 +34,10 @@ const urlState = parseParams(location.search);
 }
 
 const map = createMap('map', state.basemap);
+const previewLayer = createPreviewLayer();
+let cache = null;         // { key, recipeKey, arrays }
+let inFlightKey = null;   // string
+let fetchAbort = null;    // AbortController for in-flight COG reads
 if (import.meta.env.DEV) {
   window.__map__ = map;
   window.__state__ = state;
@@ -68,21 +70,15 @@ subscribe(() => {
   basemapControl.refresh();
 });
 
-// Toggle button for hiding/showing the preview overlay (to compare against
-// the bare basemap) without discarding the cached fetch — a repaint from
-// cache, not a re-fetch. Local UI state only, not shareable via URL.
+// Toggle button for hiding/showing the preview overlay without discarding the
+// cached fetch. Local UI state only, not shareable via URL.
 let previewVisible = true;
-function applyPreviewVisibility() {
-  if (overlayId && map.getLayer(overlayId)) {
-    map.setLayoutProperty(overlayId, 'visibility', previewVisible ? 'visible' : 'none');
-  }
-}
 const previewControl = createToggleControl({
   label: () => (previewVisible ? 'HIDE' : 'SHOW'),
   title: () => (previewVisible ? 'Preview visible — click to hide' : 'Preview hidden — click to show'),
   onClick: () => {
     previewVisible = !previewVisible;
-    applyPreviewVisibility();
+    previewLayer.setVisible(previewVisible);
     previewControl.refresh();
   },
 });
@@ -90,8 +86,6 @@ map.addControl(previewControl, 'top-right');
 
 renderStatusPanel(document.getElementById('panel-status'));
 
-// Surface otherwise-silent bugs in the Status panel instead of just the
-// console, since that's the one place users can see when something broke.
 window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => {
   log.err(`Unexpected error: ${e.reason?.message ?? e.reason}`);
@@ -104,7 +98,7 @@ renderAreaPanel(document.getElementById('panel-area'), {
 });
 renderItemsPanel(document.getElementById('panel-items'), {
   onSelect: selectDay,
-  onRedraw: redrawSelectedDay,
+  onRedraw: startFetch,
   isRedrawAvailable,
   map,
 });
@@ -112,31 +106,18 @@ renderVisualisePanel(document.getElementById('panel-visualise'));
 renderExportPanel(document.getElementById('panel-export'), { onDownload: download, onDownloadStac: downloadStac });
 renderSharePanel(document.getElementById('panel-share'));
 
-// 'style.load' fires on *every* style load, including a basemap switch —
-// unlike 'load' below (fires once, ever). Switching basemap replaces the
-// whole style, which wipes any source/layer not defined in the new
-// style's own JSON — i.e. everything we add ourselves (footprints, drawn
-// box, preview overlay) — so it all needs re-adding here every time.
+// 'style.load' fires on every style load (including basemap switches), where
+// MapLibre wipes custom sources/layers — re-add footprints, box, and preview.
 map.on('style.load', () => {
   addFootprintLayers(map);
   if (state.drawnBbox) draw.setBbox(state.drawnBbox);
+  previewLayer.attach(map);
   syncFootprints();
-  // The overlay source/layer is gone too; forget the stale id/url so the
-  // next paint recreates them instead of trying to update what's missing.
-  overlayId = null;
-  overlayURL = null;
-  if (cache) schedulePaint();
 });
 
 map.on('load', () => {
   mapReady = true;
   log.ok('Ready. Draw a box, pick a day, tweak the look, download.');
-  // bbox/selected_datetime restored from a shared URL — reuses the exact
-  // same path a real drag/click takes. Must happen after the map's style
-  // has loaded: draw.setBbox() calls addSource/addLayer, which MapLibre
-  // throws on if called too early — doing this at top-level module init
-  // threw and aborted the rest of this file's synchronous setup, so
-  // *nothing* loaded, not just the box.
   if (urlState.bbox) {
     draw.setBbox(urlState.bbox);
     onDrawnBbox({ bbox: urlState.bbox });
@@ -165,7 +146,7 @@ async function runSearch(debounce = false) {
   }
   const b = map.getBounds();
   const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-  if (searchAbort) searchAbort.abort();
+  searchAbort?.abort();
   searchAbort = new AbortController();
   try {
     const items = await searchItems({
@@ -177,13 +158,6 @@ async function runSearch(debounce = false) {
       signal: searchAbort.signal,
     });
     const itemsByDay = groupByDay(items, state.drawnBbox);
-    // Never auto-clear the selection/preview from a search update — a
-    // search is viewport-scoped, so panning away from the drawn box (or a
-    // stricter cloud filter) can make the selected day vanish from
-    // itemsByDay without the box's actual, already-rendered scenes having
-    // changed at all. If it truly has no scenes left, its row just won't
-    // appear in the list — but the rendered image stays untouched, and
-    // redrawing the box (wherever it now is) recomputes fresh.
     set({ items, itemsByDay });
     syncFootprints();
     log.ok(`Search: ${items.length} item(s), ${itemsByDay.length} day(s).`);
@@ -192,12 +166,6 @@ async function runSearch(debounce = false) {
   }
 }
 
-/**
- * With a box drawn and a day picked, show only that day's footprints —
- * every scene found for that day, not just ones intersecting the box, each
- * tagged `_intersects` so the layer can colour the two differently.
- * Otherwise show everything from the current search.
- */
 function syncFootprints() {
   const g = state.selectedDay ? state.itemsByDay.find((x) => x.day === state.selectedDay) : null;
   const selected = g
@@ -252,16 +220,8 @@ function selectDay(day) {
   startFetch();
 }
 
-/* ── Preview: fetch → cache → paint ───────────────────────────────────── */
+/* ── Preview: fetch → cache → GPU layer ───────────────────────────────── */
 
-let cache = null;         // { key, recipeKey, arrays }
-let inFlightKey = null;   // string
-let fetchAbort = null;    // AbortController for the in-flight COG reads
-let overlayId = null;
-let overlayURL = null;
-
-// The "recipe" a redraw is driven by — everything the user deliberately
-// chose (day/box/size/look). Changing any of this always redraws.
 function sceneRecipeKey() {
   if (!state.drawnBbox || !state.selectedDay) return null;
   const bandsKey = Object.values(activeBands(state)).join(',');
@@ -273,14 +233,7 @@ function sceneKey() {
   if (!recipe) return null;
   const g = state.itemsByDay.find((x) => x.day === state.selectedDay);
   if (!g) return null;
-  // renderItems (not items — that also holds non-intersecting scenes shown
-  // just for context) are what actually get composited, so their ids are
-  // what should mark the cache stale. Folded in so a search that adds/
-  // removes an intersecting scene (e.g. panning, a cloud-filter change) is
-  // visible here — but that alone doesn't redraw; see the "Redraw" button
-  // wiring below.
-  const ids = g.renderItems.map((i) => i.id).join(';');
-  return `${recipe}|${ids}`;
+  return `${recipe}|${g.renderItems.map((i) => i.id).join(';')}`;
 }
 
 function invalidatePreview() {
@@ -288,20 +241,17 @@ function invalidatePreview() {
   inFlightKey = null;
   fetchAbort?.abort();
   fetchAbort = null;
-  if (overlayId) {
-    if (map.getLayer(overlayId)) map.removeLayer(overlayId);
-    if (map.getSource(overlayId)) map.removeSource(overlayId);
-    overlayId = null;
-  }
-  if (overlayURL) { URL.revokeObjectURL(overlayURL); overlayURL = null; }
+  previewLayer.clear();
 }
 
 async function startFetch() {
   const key = sceneKey();
   const recipeKey = sceneRecipeKey();
-  if (!key) return;
-  if (state.drawnAreaKm2 > HARD_LIMIT_KM2) return;
-  if (cache?.key === key) { schedulePaint(); return; }
+  if (!key || state.drawnAreaKm2 > HARD_LIMIT_KM2) return;
+  if (cache?.key === key) {
+    previewLayer.setData(cache.arrays, state.drawnBbox, state.viz, state.vizMode);
+    return;
+  }
   if (inFlightKey === key) return;
 
   const bbox = state.drawnBbox;
@@ -313,138 +263,81 @@ async function startFetch() {
 
   inFlightKey = key;
   fetchAbort?.abort();
-  fetchAbort = new AbortController();
+  const controller = new AbortController();
+  fetchAbort = controller;
   set({ loading: { active: true, done: 0, total: group.renderItems.length, message: 'Preparing' } });
   showSpinner(true);
 
   try {
-    await streamComposite({
+    const arrays = await streamComposite({
       items: group.renderItems,
       drawnBbox: bbox,
       mode: state.vizMode,
       bands: activeBands(state),
       width: size.width,
       height: size.height,
-      signal: fetchAbort.signal,
+      signal: controller.signal,
       onLog: log.info,
-      onPartial: (arrays, itemIdx, itemCount) => {
-        if (sceneKey() !== key) return;
-        cache = { key, recipeKey, arrays };
-        set({ loading: { active: true, done: itemIdx, total: itemCount, message: `Streaming ${itemIdx}/${itemCount}` } });
-        schedulePaint();
+      onPartial: (partialArrays, done, total) => {
+        if (controller.signal.aborted || inFlightKey !== key) return;
+        cache = { key, recipeKey, arrays: partialArrays };
+        set({ loading: { active: true, done, total, message: `Streaming ${done}/${total}` } });
+        previewLayer.setData(partialArrays, bbox, state.viz, state.vizMode);
       },
     });
-    if (sceneKey() === key) {
-      schedulePaint();
+    if (!controller.signal.aborted && inFlightKey === key) {
+      cache = { key, recipeKey, arrays };
+      previewLayer.setData(arrays, bbox, state.viz, state.vizMode);
       log.ok('Preview ready.');
     }
   } catch (err) {
-    log.err(`Preview failed: ${err.message}`);
+    if (!controller.signal.aborted) log.err(`Preview failed: ${err.message}`);
   } finally {
-    if (inFlightKey === key) inFlightKey = null;
-    set({ loading: { active: false, done: 0, total: 0, message: '' } });
-    showSpinner(false);
+    if (inFlightKey === key) {
+      inFlightKey = null;
+      set({ loading: { active: false, done: 0, total: 0, message: '' } });
+      showSpinner(false);
+    }
   }
 }
 
-/* ── Paint (rAF-throttled) ────────────────────────────────────────────── */
+/* ── Reactive glue: viz changes → GPU uniform update; recipe → refetch ── */
 
-let paintScheduled = false;
-function schedulePaint() {
-  if (paintScheduled) return;
-  paintScheduled = true;
-  requestAnimationFrame(async () => {
-    paintScheduled = false;
-    if (!cache) return;
-    const img = renderRGBA(cache.arrays, state.viz, state.vizMode);
-    await paintOverlay(img, state.drawnBbox);
-  });
-}
-
-async function paintOverlay(img, bbox) {
-  const url = await toBlobURL(img, 'png');
-  const [w, s, e, n] = bbox;
-  const corners = [[w, n], [e, n], [e, s], [w, s]];
-  if (overlayId && map.getSource(overlayId)) {
-    // Update image and coordinates in one call — updateImage's image load is
-    // async, so calling setCoordinates separately right after would apply
-    // the new geometry to the still-old texture before the new pixels
-    // arrive, then get redundantly recomputed once they do.
-    map.getSource(overlayId).updateImage({ url, coordinates: corners });
-  } else {
-    overlayId = 'preview-overlay';
-    map.addSource(overlayId, { type: 'image', url, coordinates: corners });
-    // Insert below the drawn-box layers so the box outline always stays on
-    // top of the preview image, not hidden underneath it. Respects the
-    // preview visibility toggle so a repaint (viz change, basemap switch)
-    // doesn't silently re-show a preview the user hid.
-    map.addLayer({
-      id: overlayId,
-      type: 'raster',
-      source: overlayId,
-      layout: { visibility: previewVisible ? 'visible' : 'none' },
-      paint: { 'raster-opacity': 1.0, 'raster-fade-duration': 0 },
-    }, 'draw-box-fill');
-  }
-  const prev = overlayURL;
-  overlayURL = url;
-  if (prev) setTimeout(() => URL.revokeObjectURL(prev), 100);
-}
-
-/* ── Reactive glue: viz changes → repaint. size changes → refetch. ────── */
-
-let lastViz = JSON.stringify(state.viz);
+let lastViz = state.viz;
 let lastRecipeKey = sceneRecipeKey();
 let refetchTimer = null;
 subscribe((s) => {
-  const viz = JSON.stringify(s.viz);
-  if (viz !== lastViz) {
-    lastViz = viz;
-    // Repaint from whatever's cached as long as it's still for the current
-    // deliberate recipe (day/box/size/mode/bands) — NOT the full sceneKey,
-    // which also encodes the source-item ids and drifts on every
-    // background search (e.g. panning), well before the user does
-    // anything that should actually stop a look-only change from
-    // repainting the (still perfectly valid) cached pixels.
-    if (cache?.recipeKey === sceneRecipeKey()) schedulePaint();
+  if (s.viz !== lastViz) {
+    const prev = lastViz;
+    lastViz = s.viz;
+    const visualChanged =
+      s.viz.vmin !== prev.vmin ||
+      s.viz.vmax !== prev.vmax ||
+      s.viz.gamma !== prev.gamma ||
+      s.viz.colormap !== prev.colormap ||
+      s.viz.colormapReversed !== prev.colormapReversed;
+    if (visualChanged && cache?.recipeKey === sceneRecipeKey()) {
+      previewLayer.setViz(s.viz, s.vizMode);
+    }
   }
 
-  // Auto-fetch when either: the recipe deliberately changed (new day/box/
-  // size/look), or nothing is rendered/in-flight for it yet — e.g. a
-  // restored bbox+selected_datetime from a shared URL, whose scenes only
-  // become known once the initial search resolves (recipeKey itself
-  // doesn't change at that point, only itemsByDay does). A search finding
-  // new/removed scenes for an *already-rendered* day (e.g. from panning)
-  // matches neither condition — isRedrawAvailable() below drives a manual
-  // "Redraw" button in the items panel for that case instead.
   const recipeKey = sceneRecipeKey();
   const recipeChanged = recipeKey !== lastRecipeKey;
   lastRecipeKey = recipeKey;
   const key = sceneKey();
   if (key && cache?.key !== key && inFlightKey !== key && (recipeChanged || !cache)) {
-    // Debounce so dragging the size slider doesn't spawn many fetches.
     clearTimeout(refetchTimer);
     refetchTimer = setTimeout(startFetch, 300);
   }
 });
 
-// True once the scenes covering the selected day (post-search) differ from
-// what's actually cached/rendered — e.g. panning revealed another scene.
-// Read at paint time by the items panel (passed in below, not imported —
-// items-panel.js is imported by this file); not stored in state, so
-// nothing here ever calls `set()` from inside a subscriber.
 function isRedrawAvailable() {
   const key = sceneKey();
   return !!(cache && key && cache.key !== key);
 }
 
-function redrawSelectedDay() {
-  startFetch();
-}
-
-// Keep the URL shareable — debounced so continuous interactions (slider
-// drags, typing) don't spam the address bar. Replaces history rather than
-// pushing, so it never pollutes the back button.
+// Keep the URL shareable — debounced so continuous interactions don't spam
+// the address bar.
 let urlSyncTimer = null;
 subscribe(() => {
   clearTimeout(urlSyncTimer);
@@ -460,36 +353,32 @@ function extFor(fmt) {
   return fmt === 'jpg' ? 'jpg' : fmt === 'tif' ? 'tif' : 'png';
 }
 
-// Encodes the current cache into the format-appropriate blob. Shared by
-// download() and downloadStac() so the metadata's referenced/downloaded
-// filename can exactly match the real export's (same width/place), instead
-// of a guess — TIF carries raw reflectance DN / index values, not the
-// stretched display pixels; no vmin/vmax/gamma/colormap baked in.
-async function buildExportBlob(fmt) {
-  if (fmt === 'tif') {
-    const { blob, width, height } = toGeoTIFFBlob(cache.arrays, state.drawnBbox, state.vizMode);
-    return { blob, outWidth: width, outHeight: height };
-  }
-  const rendered = renderRGBA(cache.arrays, state.viz, state.vizMode);
-  const img = cropToValid(rendered, cache.arrays.mask);
-  const blob = await toBlob(img, fmt);
-  return { blob, outWidth: img.width, outHeight: img.height };
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function download() {
   if (!cache) return log.warn('No preview to save.');
   try {
     const fmt = state.viz.format;
-    const { blob, outWidth, outHeight } = await buildExportBlob(fmt);
+    let blob, outWidth, outHeight;
+    if (fmt === 'tif') {
+      ({ blob, width: outWidth, height: outHeight } = toGeoTIFFBlob(cache.arrays, state.drawnBbox, state.vizMode));
+    } else {
+      const img = cropToValid(renderRGBA(cache.arrays, state.viz, state.vizMode), cache.arrays.mask);
+      blob = await toBlob(img, fmt);
+      outWidth = img.width;
+      outHeight = img.height;
+    }
     const base = await exportBaseFilename(state, outWidth);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${base}.${extFor(fmt)}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    triggerDownload(blob, `${base}.${extFor(fmt)}`);
     log.ok(`Saved ${outWidth}×${outHeight} px ${fmt.toUpperCase()}`);
   } catch (err) {
     log.err(`Save failed: ${err.message}`);
@@ -504,10 +393,9 @@ async function downloadStac() {
 
   try {
     const fmt = state.viz.format;
-    // Same encode + base-filename path download() uses, so the metadata's
-    // asset href and its own downloaded filename exactly match the real
-    // exported image/GeoTIFF's — the blob itself is discarded here.
-    const { outWidth } = await buildExportBlob(fmt);
+    const { mask, width, height } = cache.arrays;
+    const bounds = cropBounds(mask, width, height);
+    const outWidth = bounds ? bounds.x1 - bounds.x0 + 1 : width;
     const base = await exportBaseFilename(state, outWidth);
 
     const reproduceUrl = `${location.origin}${location.pathname}?${buildParams(state, location.search).toString()}${location.hash}`;
@@ -518,14 +406,7 @@ async function downloadStac() {
       exportFilename: `${base}.${extFor(fmt)}`,
     });
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/geo+json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${base}.stac-item.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    triggerDownload(blob, `${base}.stac-item.json`);
     log.ok(`Saved metadata (${group.renderItems.length} source scene(s)).`);
   } catch (err) {
     log.err(`Metadata save failed: ${err.message}`);
