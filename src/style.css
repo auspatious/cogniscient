@@ -516,9 +516,14 @@ button:disabled {
   to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
-/* Basemap toggle: a MapLibre control button, but with a text label instead
-   of the icon these buttons are normally sized for. */
-.basemap-toggle-btn {
+/* Map toggle controls (SAT/MAP, HIDE/SHOW): MapLibre control buttons with a
+   text label instead of an icon — widen past the default 29px square so
+   4-letter labels fit comfortably without clipping or width jumps. */
+.maplibregl-ctrl-group button.basemap-toggle-btn {
+  width: auto;
+  min-width: 44px;
+  padding: 0 6px;
+  white-space: nowrap;
   font: inherit;
   font-family: var(--heading);
   font-size: 10px;
