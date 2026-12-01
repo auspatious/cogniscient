@@ -235,7 +235,7 @@ export function renderVisualisePanel(el) {
 function field(key, min, max, step, value, mode) {
   return `
     <div class="field">
-      <label>${VIZ_LABELS[key] ?? key} <span data-val="${key}">${format(key, value, mode)}</span></label>
+      <label class="range-label"><span>${VIZ_LABELS[key] ?? key}</span><span data-val="${key}" class="range-val">${format(key, value, mode)}</span></label>
       <input data-input="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" />
     </div>`;
 }

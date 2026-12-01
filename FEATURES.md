@@ -222,8 +222,10 @@ behaviour should update this file in the same commit. No drift!
     so switching basemap never loses the current box/preview.
 - Directly below the basemap circle, a second circular glyph button
   (open eye when visible, slashed eye when hidden) toggles the preview
-  overlay visibility without discarding the cached fetch or re-fetching.
-  Local UI state only, not part of the URL.
+  overlay visibility without discarding the cached fetch or re-fetching; it
+  stays hidden until a preview is loaded. Local UI state only, not part of
+  the URL. MapLibre's zoom, geolocate, scale, and attribution controls use
+  matching dark-glass styling so all map chrome shares one visual language.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in
@@ -289,20 +291,23 @@ behaviour should update this file in the same commit. No drift!
 - A floating **Jump to a place** search pill sits at the top-left of the
   map canvas, paired with four consistent sections in the same order on
   both desktop and mobile: **Where**, **When**, **What**, **Share** (plus a
-  collapsible **Activity log** utility panel underneath — open by default
-  on desktop, collapsed inside Share on mobile and reachable with one tap
-  on the peek status bar). No sidebar preview image (map overlay only).
-  - **Where**: Draw box / Redraw, Use view, Clear, area/native-max summary,
-    and Resolution slider with fetch estimate badge.
+  collapsible **Activity log** utility panel underneath, collapsed by
+  default on both desktop and mobile). No sidebar preview image (map
+  overlay only).
+  - **Where**: Draw box / Use view (secondary Redraw / Use view / Clear
+    once a box is set), area/native-max summary, and Resolution slider with
+    fetch estimate badge (header badge appears only for `too large`).
   - **When**: compact Dates range picker + instant client-side Max clouds
     slider (default 100%) directly above the live acquisition days list
     with per-scene inspector and optional Redraw.
   - **What**: combines band/index selection and display stretch in one
     panel (Reset in the panel header, Preset dropdown, band pickers, Colour
     map, then Min/Max/Gamma sliders — URL params stay `vmin`/`vmax`/`gamma`).
-  - **Share**: two non-repeating subsections — **Link** (Copy link / native
-    Share link) and **Export** (PNG/JPG/COG format picker, Download, and
-    STAC Metadata).
+  - **Share**: two non-repeating subsections — **Link** (secondary Copy
+    link / native Share link) and **Export** (PNG/JPG/COG format picker,
+    primary Download, and secondary STAC Metadata).
+  - All range sliders use a consistent split header (label left, tabular
+    live value right) and all form controls share unified `8px` corners.
 - Panels use a paint-key render guard so progress updates never rebuild
   DOM mid-interaction (sliders, dropdowns). Fetch progress renders inside
   the loading day's own row in the When list (a thin bar under that day's
@@ -319,16 +324,17 @@ behaviour should update this file in the same commit. No drift!
     `half` / `full`) so the WebGL canvas never resizes when moving the sheet.
   - 4-tab bar (`Where`, `When` with live day-count badge, `What`, `Share`)
     matching the desktop headings 1-to-1; redundant panel `<h2>` titles
-    hide on mobile so only useful badges/actions (`ready`, day count,
-    `Reset`) appear. A 1-line status mirror in the peek header surfaces
-    `log` updates even while collapsed and taps straight into the Activity
-    log. Fresh mobile visits open on `Where` at `half`; shared URLs with a
-    box open collapsed in `peek` so the preview is immediately visible.
-    During touch drawing, the sheet tucks away while a compact **top
-    drop-down info tray** (`top-tray.js`, styled like the bottom tray with
-    rounded bottom corners) slides down from the top edge for draw prompts
-    (with Cancel), confirmations, warnings, and errors — tapping anywhere
-    on the tray dismisses it without touching the search box.
+    hide on mobile so only useful badges/actions (`too large`, day count,
+    `Reset`) appear. The sheet header displays a calm context summary
+    (region name and selected day) while transient notifications, draw
+    prompts, warnings, and errors drop from the top edge. Fresh mobile
+    visits open on `Where` at `half`; shared URLs with a box open collapsed
+    in `peek` so the preview is immediately visible. During touch drawing,
+    the sheet tucks away while the compact **top drop-down info tray**
+    (`top-tray.js`, styled like the bottom tray with rounded bottom
+    corners) slides down from the top edge for draw prompts (with Cancel),
+    confirmations, warnings, and errors — tapping anywhere on the tray
+    dismisses it without touching the search box.
   - Coarse-pointer ergonomics: larger tap targets and 24 px slider thumbs
     (`touch-action: none`), `16px` inputs/selects to prevent iOS Safari
     auto-zoom, flatpickr range calendar pinned to `document.body` with

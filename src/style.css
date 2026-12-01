@@ -202,6 +202,18 @@ body,
   color: var(--muted);
 }
 
+.field label.range-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.field label.range-label .range-val {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .input-with-clear {
   position: relative;
 }
@@ -218,7 +230,7 @@ body,
   transform: translateY(-50%);
   background: var(--border);
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--text);
   font-size: 14px;
   line-height: 1;
@@ -253,7 +265,7 @@ body,
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
@@ -278,7 +290,7 @@ body,
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 8px;
   padding: 6px 8px;
   font: inherit;
 }
@@ -366,7 +378,7 @@ button:disabled {
   max-height: 260px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 8px;
 }
 
 #items-list li {
@@ -407,7 +419,7 @@ button:disabled {
   background: transparent;
   color: var(--muted);
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 2px 8px;
   font-family: var(--heading);
   font-size: 12px;
@@ -424,7 +436,7 @@ button:disabled {
   background: transparent;
   color: var(--muted);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 1px 8px;
   font-family: var(--heading);
   font-size: 11px;
@@ -441,7 +453,7 @@ button:disabled {
   background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 2px 8px;
   font-family: var(--heading);
   font-size: 12px;
@@ -524,7 +536,7 @@ button:disabled {
   font-size: 11px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 8px;
   padding: 8px;
   height: 140px;
   overflow-y: auto;
@@ -761,6 +773,10 @@ button:disabled {
   transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 
+.map-circle-btn[hidden] {
+  display: none;
+}
+
 .map-circle-btn:hover {
   background: rgba(35, 35, 35, 0.95);
   border-color: var(--accent);
@@ -768,6 +784,58 @@ button:disabled {
 
 .map-circle-btn[aria-pressed="false"] {
   color: var(--muted);
+}
+
+/* Match MapLibre's native controls (zoom, compass, geolocate, scale,
+   attribution) to the same dark-glass aesthetic as the top-left circles.
+   Scoped with #map so these beat maplibre-gl.css (injected later by Vite). */
+#map .maplibregl-ctrl-group {
+  background: rgba(25, 25, 25, 0.88);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+}
+
+#map .maplibregl-ctrl-group button {
+  background: transparent;
+  border-radius: 0;
+}
+
+#map .maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--border);
+}
+
+#map .maplibregl-ctrl-group button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) hue-rotate(180deg) brightness(1.05);
+}
+
+#map .maplibregl-ctrl-scale {
+  background: rgba(25, 25, 25, 0.78);
+  color: var(--text);
+  border-color: var(--muted);
+  border-radius: 4px;
+  backdrop-filter: blur(8px);
+}
+
+#map .maplibregl-ctrl-attrib {
+  background: rgba(25, 25, 25, 0.78);
+  color: var(--muted);
+  backdrop-filter: blur(8px);
+}
+
+#map .maplibregl-ctrl-attrib a {
+  color: var(--text);
+}
+
+#map .maplibregl-ctrl-attrib-button {
+  background-color: rgba(25, 25, 25, 0.88);
+  filter: invert(1);
 }
 
 /* Top drop-down info tray — mirrors the bottom sheet's dark rounded-tray look.
@@ -958,7 +1026,7 @@ button:disabled {
     flex-shrink: 0;
   }
 
-  .sheet-status {
+  .sheet-context {
     flex: 1;
     min-width: 0;
     font-size: 12px;
@@ -967,10 +1035,6 @@ button:disabled {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
-  .sheet-status.ok { color: var(--ok); }
-  .sheet-status.warn { color: var(--warn); }
-  .sheet-status.err { color: var(--danger); }
 
   .sheet-toggle {
     flex-shrink: 0;

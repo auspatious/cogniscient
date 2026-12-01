@@ -16,7 +16,7 @@ export function renderSharePanel(el, { onDownload, onDownloadStac }) {
     <div class="panel-head"><h2>Share</h2></div>
     <div class="subsection">
       <div class="subhead">Link</div>
-      <button id="share-btn" title="${canWebShare ? 'Share link to this view' : 'Copy link to this view'}">${shareLabel}</button>
+      <button id="share-btn" class="secondary" title="${canWebShare ? 'Share link to this view' : 'Copy link to this view'}">${shareLabel}</button>
     </div>
     <div class="subsection" id="export-section"></div>
   `;
