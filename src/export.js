@@ -119,7 +119,7 @@ export function reprojectBbox(bbox4326, epsg) {
  * dense pixel grid plus its exact origin/resolution for per-pixel warping in
  * `warpItemInto()`, or `null` when the item doesn't intersect the drawn box.
  */
-async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, signal) {
+async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, signal, usePool = true) {
   const tiff = await openAsset(href);
   const { first, overviews } = await getOverviews(tiff);
   const epsg = first.getGeoKeys()?.ProjectedCSTypeGeoKey ?? itemEpsg;
@@ -165,7 +165,7 @@ async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, sig
   const data = await ov.image.readRasters({
     window: [px0, py0, px1, py1],
     samples: [0],
-    pool: getPool(),
+    pool: usePool ? getPool() : null,
     fillValue: 0,
     signal,
     ...(downsample ? { width: readW, height: readH, resampleMethod: 'bilinear' } : {}),
@@ -417,10 +417,10 @@ function bandKeysFor(mode, bands) {
   return [bands.r, bands.g, bands.b];
 }
 
-async function warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal) {
+async function warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal, usePool) {
   const keys = bandKeysFor(mode, bands);
   const grids = await Promise.all(
-    keys.map((k) => readSourceGrid(item.assets[k].href, drawnBbox, arrays.width, arrays.height, epsg, signal)),
+    keys.map((k) => readSourceGrid(item.assets[k].href, drawnBbox, arrays.width, arrays.height, epsg, signal, usePool)),
   );
   if (grids.some((gr) => !gr)) return;
   warpItemInto(arrays, grids, drawnBbox, mode);
@@ -433,7 +433,7 @@ async function warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal) {
  * bands all arrive and are merged into the mosaic. Returns the same arrays
  * that were streamed — callers can use them for both preview and download.
  */
-export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = { r: 'red', g: 'green', b: 'blue' }, width, height, onPartial, onLog, signal }) {
+export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = { r: 'red', g: 'green', b: 'blue' }, width, height, onPartial, onLog, signal, usePool = true }) {
   const arrays = {
     r: new Float32Array(width * height),
     g: new Float32Array(width * height),
@@ -451,7 +451,7 @@ export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = 
     contributing.map(async (item) => {
       const epsg = item.properties?.['proj:epsg'] ?? item.properties?.['proj:code'];
       try {
-        await warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal);
+        await warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal, usePool);
         onPartial?.(arrays, ++completed, contributing.length);
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -465,6 +465,10 @@ export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = 
 }
 
 /* ── Stretch, gamma → ImageData ───────────────────────────────────────── */
+
+function makeImageData(data, width, height) {
+  return typeof ImageData !== 'undefined' ? new ImageData(data, width, height) : { data, width, height };
+}
 
 /**
  * Stretches cached raw mosaic arrays to RGBA ImageData for PNG/JPG export and
@@ -497,7 +501,7 @@ export function renderRGBA({ r, g, b, mask, width, height }, viz, mode = 'rgb') 
       }
       rgba[o + 3] = 255;
     }
-    return new ImageData(rgba, width, height);
+    return makeImageData(rgba, width, height);
   }
 
   for (let i = 0; i < n; i++) {
@@ -514,7 +518,7 @@ export function renderRGBA({ r, g, b, mask, width, height }, viz, mode = 'rgb') 
     rgba[o + 2] = Math.round(tb * 255);
     rgba[o + 3] = 255;
   }
-  return new ImageData(rgba, width, height);
+  return makeImageData(rgba, width, height);
 }
 
 /* ── Crop to valid data ───────────────────────────────────────────────── */
@@ -555,7 +559,7 @@ export function cropToValid(img, mask) {
     const src = ((y0 + y) * width + x0) * 4;
     out.set(img.data.subarray(src, src + w * 4), y * w * 4);
   }
-  return new ImageData(out, w, h);
+  return makeImageData(out, w, h);
 }
 
 /**

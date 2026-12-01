@@ -14,7 +14,8 @@
   },
   "devDependencies": {
     "vite": "^5.4.21",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "wrangler": "^4.169.1"
   },
   "dependencies": {
     "@turf/area": "^7.4.0",

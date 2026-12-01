@@ -304,9 +304,18 @@ behaviour should update this file in the same commit. No drift!
 - Unexpected runtime errors (uncaught exceptions, unhandled promise
   rejections) are surfaced in the Status panel via `log.err`, not just the
   console.
-- Deployed as Cloudflare Workers static assets (worker name
-  `image-exporter`, do not rename - the cogniscient.auspatious.com route
-  depends on it). Deploy: `npm run build && npx wrangler deploy`.
+- Deployed as Cloudflare Workers static assets + Worker script
+  (`worker/index.js`, worker name `image-exporter`, do not rename - the
+  cogniscient.auspatious.com route depends on it). Deploy:
+  `npm run build && npx wrangler deploy`.
+  - **Dynamic link previews (Open Graph)**: when a shared link includes
+    `bbox` and `datetime`, the Worker injects dynamic `og:title`,
+    `og:description`, `og:image`, and `twitter:card` tags into `index.html`
+    via `HTMLRewriter`, pointing at `/og.jpg?...`. `/og.jpg` renders a
+    ~600 px JPEG of the exact shared area, day, bands/index, colormap, and
+    stretch using the same pure-JS pipeline (`worker/og.js`, `usePool: false`)
+    and caches it at the Cloudflare edge (`caches.default`). Static assets
+    under `/assets/*` bypass the Worker via `run_worker_first: ["/", "/og.jpg"]`.
 - Live at https://cogniscient.auspatious.com/.
 - Apache 2.0 licensed; credits to Auspatious, Element 84 / Earth Search,
   Copernicus Sentinel-2 on AWS Open Data, DEA notebook, MapTiler / OSM.
