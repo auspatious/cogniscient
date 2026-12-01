@@ -21,15 +21,14 @@ behaviour should update this file in the same commit. No drift!
      re-triggers the STAC search. Once a region box is drawn, the search
      pill collapses into a compact magnifying-glass circle (tap to expand,
      dismiss to re-collapse; expands automatically again if the box is
-     cleared). Hides automatically with the top-left toggles while draw
-     mode is active so it never collides with the draw banner.
+     cleared).
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
-   Escape or the floating Cancel banner aborts without clearing an existing
-   box) to define the export area, or taps **Use view** to capture ~70% of
-   the currently visible map viewport (`computeInsetBbox` in `view-bbox.js`,
-   accounting for the mobile bottom sheet). A stray click/tap (zero-size
-   box) cancels instead of drawing.
+   Escape or the top info tray's Cancel button aborts without clearing an
+   existing box) to define the export area, or taps **Use view** to capture
+   ~70% of the currently visible map viewport (`computeInsetBbox` in
+   `view-bbox.js`, accounting for the mobile bottom sheet). A stray
+   click/tap (zero-size box) cancels instead of drawing.
 3. **Pick a day**: results are grouped by acquisition day (`groupByDay` in
    `mosaic.js`). A day only appears once a box is drawn if at least one of
    its scenes intersects the box, but each day shows *every* scene the
@@ -325,8 +324,11 @@ behaviour should update this file in the same commit. No drift!
     `log` updates even while collapsed and taps straight into the Activity
     log. Fresh mobile visits open on `Where` at `half`; shared URLs with a
     box open collapsed in `peek` so the preview is immediately visible.
-    During touch drawing, the sheet tucks away and the floating search pill
-    yields to the floating Cancel banner.
+    During touch drawing, the sheet tucks away while a compact **top
+    drop-down info tray** (`top-tray.js`, styled like the bottom tray with
+    rounded bottom corners) slides down from the top edge for draw prompts
+    (with Cancel), confirmations, warnings, and errors — tapping anywhere
+    on the tray dismisses it without touching the search box.
   - Coarse-pointer ergonomics: larger tap targets and 24 px slider thumbs
     (`touch-action: none`), `16px` inputs/selects to prevent iOS Safari
     auto-zoom, flatpickr range calendar pinned to `document.body` with
