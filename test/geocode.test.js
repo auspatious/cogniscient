@@ -262,12 +262,20 @@ describe('searchPlaces', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ([
-        { display_name: 'Canberra, Australia', lon: '149.13', lat: '-35.28', boundingbox: ['-35.4', '-35.1', '149.0', '149.2'] },
+        { name: 'Canberra', display_name: 'Canberra, Australia', addresstype: 'city', lon: '149.13', lat: '-35.28', boundingbox: ['-35.4', '-35.1', '149.0', '149.2'] },
       ]),
     }));
     const results = await searchPlaces('Canberra');
     expect(results).toEqual([
-      { label: 'Canberra, Australia', lon: 149.13, lat: -35.28, bbox: [149.0, -35.4, 149.2, -35.1] },
+      {
+        label: 'Canberra, Australia',
+        title: 'Canberra',
+        subtitle: 'Australia',
+        kind: 'city',
+        lon: 149.13,
+        lat: -35.28,
+        bbox: [149.0, -35.4, 149.2, -35.1],
+      },
     ]);
   });
 

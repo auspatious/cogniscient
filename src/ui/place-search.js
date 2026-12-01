@@ -11,6 +11,13 @@ const SEARCH_ICON = `
   </svg>
 `;
 
+const PIN_ICON = `
+  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11Z"/>
+    <circle cx="12" cy="10" r="2.2"/>
+  </svg>
+`;
+
 /**
  * Floating Place autocomplete pill anchored top-left over the map canvas.
  * Collapses into a circular magnifying-glass button once an area is drawn
@@ -95,11 +102,29 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, onFocusChange, getFi
 
   placeClear.addEventListener('click', clearPlace);
 
-  function renderResults() {
+  function renderResults(emptyQuery = false) {
+    if (!results.length) {
+      placeResults.innerHTML = emptyQuery
+        ? `<li class="place-empty">No matching places found</li>`
+        : '';
+      return;
+    }
     placeResults.innerHTML = results
-      .map((r, i) => `<li data-i="${i}" class="${i === activeIndex ? 'active' : ''}">${escapeHtml(r.label)}</li>`)
+      .map((r, i) => {
+        const title = r.title || r.label;
+        const sub = r.subtitle ? `<span class="place-sub">${escapeHtml(r.subtitle)}</span>` : '';
+        const kind = r.kind ? `<span class="place-kind">${escapeHtml(r.kind)}</span>` : '';
+        return `<li data-i="${i}" class="place-item${i === activeIndex ? ' active' : ''}">
+          <span class="place-pin" aria-hidden="true">${PIN_ICON}</span>
+          <span class="place-text">
+            <span class="place-title">${escapeHtml(title)}</span>
+            ${sub}
+          </span>
+          ${kind}
+        </li>`;
+      })
       .join('');
-    placeResults.querySelectorAll('li').forEach((li) => {
+    placeResults.querySelectorAll('li[data-i]').forEach((li) => {
       li.addEventListener('click', () => chooseResult(Number(li.getAttribute('data-i'))));
     });
   }
@@ -126,10 +151,13 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, onFocusChange, getFi
     if (!query.trim()) { closeResults(); return; }
     placeTimer = setTimeout(async () => {
       placeAbort?.abort();
-      placeAbort = new AbortController();
-      results = await searchPlaces(query, placeAbort.signal);
+      const controller = new AbortController();
+      placeAbort = controller;
+      const found = await searchPlaces(query, controller.signal);
+      if (controller.signal.aborted) return;
+      results = found;
       activeIndex = -1;
-      renderResults();
+      renderResults(true);
     }, 300);
   });
 
