@@ -278,12 +278,24 @@ export async function searchPlaces(query, signal) {
     const res = await fetch(url, { signal });
     if (!res.ok) return [];
     const results = await res.json();
-    return results.map((r) => ({
-      label: r.display_name,
-      lon: Number(r.lon),
-      lat: Number(r.lat),
-      bbox: [Number(r.boundingbox[2]), Number(r.boundingbox[0]), Number(r.boundingbox[3]), Number(r.boundingbox[1])],
-    }));
+    return results.map((r) => {
+      const parts = String(r.display_name || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const title = r.name?.trim() || parts[0] || r.display_name || '';
+      const rest = parts[0] === title ? parts.slice(1) : parts;
+      const rawKind = r.addresstype || r.type || '';
+      const kind = rawKind && rawKind !== 'yes' && rawKind !== 'administrative'
+        ? rawKind.replace(/_/g, ' ')
+        : '';
+      return {
+        label: r.display_name,
+        title,
+        subtitle: rest.join(', '),
+        kind,
+        lon: Number(r.lon),
+        lat: Number(r.lat),
+        bbox: [Number(r.boundingbox[2]), Number(r.boundingbox[0]), Number(r.boundingbox[3]), Number(r.boundingbox[1])],
+      };
+    });
   } catch {
     return [];
   }
