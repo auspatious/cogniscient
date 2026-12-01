@@ -9,7 +9,7 @@ import { createPreviewLayer } from './preview-layer.js';
 import { groupByDay } from './mosaic.js';
 import { streamComposite, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlob } from './export.js';
 import { outputSize } from './overviews.js';
-import { placeName } from './geocode.js';
+import { placeLabel, placeName } from './geocode.js';
 import { renderPlaceSearch } from './ui/place-search.js';
 import { renderAreaPanel } from './ui/area-panel.js';
 import { renderItemsPanel } from './ui/items-panel.js';
@@ -82,11 +82,12 @@ subscribe(() => {
 });
 
 // Toggle button for hiding/showing the preview overlay without discarding the
-// cached fetch. Local UI state only, not shareable via URL.
+// cached fetch. Hidden until a preview is loaded; local UI state only.
 let previewVisible = true;
 const previewBtn = document.getElementById('preview-btn');
 function refreshPreviewBtn() {
   if (!previewBtn) return;
+  previewBtn.hidden = !cache;
   const tip = previewVisible ? 'Preview visible — click to hide' : 'Preview hidden — click to show';
   previewBtn.innerHTML = previewVisible ? GLYPH_EYE_OPEN : GLYPH_EYE_CLOSED;
   previewBtn.title = tip;
@@ -110,14 +111,23 @@ const mobileSheet = createMobileSheet({
 });
 const topTray = createTopTray();
 
+let currentRegionLabel = '';
+let regionReqId = 0;
+function syncSheetContext() {
+  const parts = [currentRegionLabel, state.selectedDay].filter(Boolean);
+  mobileSheet.setContext(parts.join(' · '));
+}
+
 const TRAY_NOTIFY_RE = /^(Preview ready\.|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
 onLog((cls, msg) => {
-  mobileSheet.setStatus(cls, msg);
   if (cls === 'err' || cls === 'warn' || TRAY_NOTIFY_RE.test(msg)) {
     topTray.show(msg, { tone: cls });
   }
 });
-subscribe((s) => mobileSheet.setWhenCount(s.itemsByDay.length));
+subscribe((s) => {
+  mobileSheet.setWhenCount(s.itemsByDay.length);
+  syncSheetContext();
+});
 
 window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => {
@@ -252,7 +262,9 @@ function syncFootprints() {
 /* ── Rectangle draw ───────────────────────────────────────────────────── */
 
 function onDrawnBbox({ bbox, fromRestore = false }) {
+  const reqId = ++regionReqId;
   if (!bbox) {
+    currentRegionLabel = '';
     set({ drawnBbox: null, drawnAreaKm2: 0, itemsByDay: groupByDay(state.items, null), selectedDay: null });
     syncFootprints();
     invalidatePreview();
@@ -261,6 +273,7 @@ function onDrawnBbox({ bbox, fromRestore = false }) {
   const areaKm2 = area(bboxPolygon(bbox)) / 1_000_000;
   const itemsByDay = groupByDay(state.items, bbox);
   const stillValid = state.selectedDay && itemsByDay.some((g) => g.day === state.selectedDay);
+  currentRegionLabel = '';
   set({
     drawnBbox: bbox,
     drawnAreaKm2: areaKm2,
@@ -271,7 +284,12 @@ function onDrawnBbox({ bbox, fromRestore = false }) {
   invalidatePreview();
   if (areaKm2 > HARD_LIMIT_KM2) log.err(`Box ${areaKm2.toFixed(0)} km² — over ${HARD_LIMIT_KM2} km² limit.`);
   else log.info(`Box: ${areaKm2.toFixed(1)} km²`);
-  placeName(bbox).then((place) => { if (place) log.info(`Region: ${place}`); });
+  placeLabel(bbox).then((label) => {
+    if (reqId !== regionReqId || !label) return;
+    currentRegionLabel = label;
+    syncSheetContext();
+  });
+  placeName(bbox).then((place) => { if (reqId === regionReqId && place) log.info(`Region: ${place}`); });
   if (!fromRestore && mobileSheet.isMobile()) {
     mobileSheet.setTab('where');
     mobileSheet.setState('half');
@@ -341,6 +359,7 @@ function invalidatePreview() {
   fetchAbort?.abort();
   fetchAbort = null;
   previewLayer.clear();
+  refreshPreviewBtn();
 }
 
 async function startFetch() {
@@ -380,12 +399,14 @@ async function startFetch() {
       onPartial: (partialArrays, done, total) => {
         if (controller.signal.aborted || inFlightKey !== key) return;
         cache = { key, recipeKey, arrays: partialArrays };
+        refreshPreviewBtn();
         set({ loading: { active: true, done, total, message: `Streaming ${done}/${total}` } });
         previewLayer.setData(partialArrays, bbox, state.viz, state.vizMode);
       },
     });
     if (!controller.signal.aborted && inFlightKey === key) {
       cache = { key, recipeKey, arrays };
+      refreshPreviewBtn();
       previewLayer.setData(arrays, bbox, state.viz, state.vizMode);
       log.ok('Preview ready.');
     }

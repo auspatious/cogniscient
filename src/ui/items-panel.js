@@ -38,7 +38,7 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
         <input id="date-range" type="text" readonly placeholder="Pick a range…" />
       </div>
       <div class="field">
-        <label for="cloud">Max clouds: <span id="cloud-val">${state.cloudCoverMax}%</span></label>
+        <label class="range-label" for="cloud"><span>Max clouds</span><span id="cloud-val" class="range-val">${state.cloudCoverMax}%</span></label>
         <input id="cloud" type="range" min="0" max="100" step="1" value="${state.cloudCoverMax}" />
       </div>
     </div>

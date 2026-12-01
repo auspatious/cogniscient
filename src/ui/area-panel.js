@@ -19,7 +19,7 @@ function tierLabel(tier) {
 }
 function sizeLabel(s) {
   const mPerPx = s.widthMeters / s.width;
-  return `${s.width} × ${s.height} px at ${mPerPx.toFixed(1)} m/px`;
+  return `${s.width} × ${s.height} px · ${mPerPx.toFixed(1)} m/px`;
 }
 
 function paint(el, onDraw, onUseView, onClear) {
@@ -67,18 +67,18 @@ function paint(el, onDraw, onUseView, onClear) {
   lastPaintKey = paintKey;
 
   el.innerHTML = `
-    <div class="panel-head has-meta">
+    <div class="panel-head${overLimit ? ' has-meta' : ''}">
       <h2>Where</h2>
-      <span class="badge ${overLimit ? 'danger' : 'ok'}">${overLimit ? 'too large' : 'ready'}</span>
+      ${overLimit ? '<span class="badge danger">too large</span>' : ''}
     </div>
     <div class="row">
-      <button id="draw-btn">Redraw</button>
+      <button id="draw-btn" class="secondary">Redraw</button>
       <button id="use-view-btn" class="secondary" title="Select ~70% of the visible map area">Use view</button>
       <button id="clear-btn" class="secondary">Clear</button>
     </div>
     <p class="hint">${state.drawnAreaKm2.toFixed(1)} km² · native max <b>${nativeMax} px</b> (${state.nativeGSD} m/px)</p>
     <div class="field">
-      <label>Resolution <span id="tw-val">${sizeLabel(sizeNow)}</span></label>
+      <label class="range-label" for="tw"><span>Resolution</span><span id="tw-val" class="range-val">${sizeLabel(sizeNow)}</span></label>
       <input id="tw" type="range" min="${sliderMin}" max="${sliderMax}" step="${STEP}" value="${currentWidth}" ${collapsed ? 'disabled title="Already at native resolution — nothing smaller to choose from"' : ''} />
     </div>
     <div id="tw-badge"><span class="badge ${tierClass(estNow.tier)}">fetches ~${estNow.megabytes.toFixed(0)} MB · ${tierLabel(estNow.tier)}</span></div>

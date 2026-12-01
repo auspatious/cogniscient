@@ -4,7 +4,7 @@
  * #sidebar stays a 360px column.
  *
  * Snap states (reflected in #sidebar[data-sheet]):
- *   - 'peek' : collapsed bottom bar showing handle, 1-line status, and tabs
+ *   - 'peek' : collapsed bottom bar showing handle, calm context summary, and tabs
  *   - 'half' : ~48% viewport height so the live map stays visible above
  *   - 'full' : ~84% viewport height for browsing long lists
  */
@@ -19,7 +19,7 @@ export function createMobileSheet({
   chrome = document.getElementById('sheet-chrome'),
   handle = document.getElementById('sheet-handle'),
   toggleBtn = document.getElementById('sheet-toggle'),
-  statusEl = document.getElementById('sheet-status'),
+  contextEl = document.getElementById('sheet-context'),
   scrollEl = document.getElementById('sidebar-scroll'),
   tabsEl = document.getElementById('mobile-tabs'),
   whenCountEl = document.getElementById('when-tab-count'),
@@ -73,10 +73,9 @@ export function createMobileSheet({
     setState(sheetState === 'peek' ? 'half' : 'peek');
   }
 
-  function setStatus(cls, msg) {
-    if (!statusEl) return;
-    statusEl.textContent = msg;
-    statusEl.className = `sheet-status ${cls}`;
+  function setContext(text) {
+    if (!contextEl) return;
+    contextEl.textContent = text || '';
   }
 
   function setWhenCount(count) {
@@ -84,16 +83,6 @@ export function createMobileSheet({
     const n = Number(count) || 0;
     whenCountEl.hidden = n <= 0;
     whenCountEl.textContent = n > 0 ? String(n) : '';
-  }
-
-  function openLog() {
-    setTab('share');
-    if (sheetState === 'peek') setState('half');
-    const details = document.getElementById('status-details');
-    if (details) {
-      details.open = true;
-      details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
   }
 
   function setDrawing(drawing) {
@@ -127,7 +116,6 @@ export function createMobileSheet({
     let startH = 0;
     let lastDy = 0;
     let dragged = false;
-    let startedOnStatus = false;
 
     handle.addEventListener('pointerdown', (e) => {
       if (!isMobile()) return;
@@ -137,7 +125,6 @@ export function createMobileSheet({
       startH = sidebar.getBoundingClientRect().height;
       lastDy = 0;
       dragged = false;
-      startedOnStatus = !!e.target.closest('#sheet-status');
       handle.setPointerCapture?.(pointerId);
     });
 
@@ -162,8 +149,7 @@ export function createMobileSheet({
       pointerId = null;
 
       if (!dragged) {
-        if (startedOnStatus) openLog();
-        else toggleCollapsed();
+        toggleCollapsed();
         return;
       }
 
@@ -208,9 +194,8 @@ export function createMobileSheet({
     getTab: () => activeTab,
     setState,
     setTab,
-    setStatus,
+    setContext,
     setWhenCount,
-    openLog,
     setDrawing,
     /**
      * Pixel height occluded at the bottom of the map when computing "Use view".
