@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Cogniscient: pretty pictures from Earth observation data</title>
     <meta property="og:site_name" content="Auspatious' Cogniscient" />
     <meta property="og:type" content="website" />
@@ -18,31 +18,53 @@
   </head>
   <body>
     <div id="app">
-      <aside id="sidebar" aria-label="Controls">
-        <header>
-          <h1>Cogniscient</h1>
-          <p class="tagline">
-            A pretty image exporter that's simple and runs in your browser.
-            Built on cloud native tech and fed by open data.
-            Search for data, select an area of interest, and export a pretty picture.
-          </p>
-          <br>
-          <p class="byline">
-            Built with ❤️ by <a href="https://auspatious.com/" target="_blank" rel="noopener">Auspatious</a>.
-            Report issues <a href="https://github.com/auspatious/cogniscient/issues" target="_blank" rel="noopener">here</a>.
-          </p>
-        </header>
-        <section id="panel-search" class="panel"></section>
-        <section id="panel-area" class="panel"></section>
-        <section id="panel-items" class="panel"></section>
-        <section id="panel-visualise" class="panel"></section>
-        <section id="panel-export" class="panel"></section>
-        <section id="panel-share" class="panel"></section>
-        <section id="panel-status" class="panel" aria-live="polite"></section>
+      <aside id="sidebar" aria-label="Controls" data-sheet="half" data-tab="search">
+        <div id="sheet-chrome" class="mobile-only">
+          <div id="sheet-handle" role="button" tabindex="0" aria-label="Drag or tap to resize controls">
+            <div class="sheet-pill" aria-hidden="true"></div>
+            <div class="sheet-bar">
+              <span class="sheet-title">Cogniscient</span>
+              <span id="sheet-status" class="sheet-status">Ready</span>
+              <button type="button" id="sheet-toggle" class="sheet-toggle" aria-label="Collapse controls">▾</button>
+            </div>
+          </div>
+          <nav id="mobile-tabs" aria-label="Sections" role="tablist">
+            <button type="button" role="tab" data-tab-btn="search" aria-selected="true">Search</button>
+            <button type="button" role="tab" data-tab-btn="area" aria-selected="false">Area &amp; Days</button>
+            <button type="button" role="tab" data-tab-btn="look" aria-selected="false">Look</button>
+            <button type="button" role="tab" data-tab-btn="save" aria-selected="false">Save</button>
+          </nav>
+        </div>
+        <div id="sidebar-scroll">
+          <header>
+            <h1>Cogniscient</h1>
+            <p class="tagline">
+              A pretty image exporter that's simple and runs in your browser.
+              Built on cloud native tech and fed by open data.
+              Search for data, select an area of interest, and export a pretty picture.
+            </p>
+            <br>
+            <p class="byline">
+              Built with ❤️ by <a href="https://auspatious.com/" target="_blank" rel="noopener">Auspatious</a>.
+              Report issues <a href="https://github.com/auspatious/cogniscient/issues" target="_blank" rel="noopener">here</a>.
+            </p>
+          </header>
+          <section id="panel-search" class="panel" data-mobile-tab="search"></section>
+          <section id="panel-area" class="panel" data-mobile-tab="area"></section>
+          <section id="panel-items" class="panel" data-mobile-tab="area"></section>
+          <section id="panel-visualise" class="panel" data-mobile-tab="look"></section>
+          <section id="panel-export" class="panel" data-mobile-tab="save"></section>
+          <section id="panel-share" class="panel" data-mobile-tab="save"></section>
+          <section id="panel-status" class="panel" data-mobile-tab="save" aria-live="polite"></section>
+        </div>
       </aside>
       <main id="map-container">
         <div id="map"></div>
         <div id="map-spinner" aria-hidden="true"></div>
+        <div id="draw-banner" role="status" aria-live="polite" hidden>
+          <span id="draw-banner-text">Drag on the map to draw a box</span>
+          <button type="button" id="draw-cancel" class="secondary">Cancel</button>
+        </div>
       </main>
     </div>
     <script type="module" src="/src/main.js"></script>

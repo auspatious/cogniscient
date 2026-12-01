@@ -37,6 +37,15 @@ body,
   display: grid;
   grid-template-columns: 360px 1fr;
   grid-template-rows: 100vh;
+  grid-template-rows: 100dvh;
+}
+
+.mobile-only {
+  display: none;
+}
+
+#sidebar-scroll {
+  display: contents;
 }
 
 #sidebar {
@@ -534,4 +543,341 @@ button:disabled {
   border-radius: 0;
   color: #333;
   cursor: pointer;
+}
+
+/* Floating banner shown over the map while draw mode is active. */
+#draw-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  max-width: calc(100% - 120px);
+  background: rgba(25, 25, 25, 0.92);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  color: var(--text);
+  backdrop-filter: blur(8px);
+}
+
+#draw-banner[hidden] {
+  display: none;
+}
+
+#draw-banner button {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* ── Mobile bottom-sheet layout (<= 768px) ─────────────────────────────── */
+@media (max-width: 768px) {
+  #app {
+    display: block;
+    position: relative;
+    height: 100vh;
+    height: 100dvh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  /* Keep the map canvas fixed full-screen so dragging/snapping the sheet
+     never resizes or flickers the WebGL context. */
+  #map-container {
+    position: fixed;
+    inset: 0;
+    height: 100vh;
+    height: 100dvh;
+    width: 100vw;
+  }
+
+  .mobile-only {
+    display: block;
+  }
+
+  #sidebar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    border-right: none;
+    border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.55);
+    height: 48vh;
+    height: 48dvh;
+    transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms ease;
+    will-change: height, transform;
+  }
+
+  #sidebar.dragging {
+    transition: none;
+  }
+
+  #sidebar[data-sheet="peek"] {
+    height: calc(90px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #sidebar[data-sheet="half"] {
+    height: 48vh;
+    height: 48dvh;
+  }
+
+  #sidebar[data-sheet="full"] {
+    height: 84vh;
+    height: 84dvh;
+  }
+
+  /* Tuck the sheet completely out of the way while drawing with a finger. */
+  #sidebar[data-drawing="true"] {
+    transform: translateY(100%);
+    pointer-events: none;
+  }
+
+  #sheet-chrome {
+    flex: 0 0 auto;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+
+  #sheet-handle {
+    padding: 6px 14px 4px;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  #sheet-handle:active {
+    cursor: grabbing;
+  }
+
+  .sheet-pill {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border);
+    margin: 0 auto 6px;
+  }
+
+  .sheet-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+  }
+
+  .sheet-title {
+    font-family: var(--heading);
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    flex-shrink: 0;
+  }
+
+  .sheet-status {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sheet-status.ok { color: var(--ok); }
+  .sheet-status.warn { color: var(--warn); }
+  .sheet-status.err { color: var(--danger); }
+
+  .sheet-toggle {
+    flex-shrink: 0;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px 10px;
+    min-width: 34px;
+    min-height: 28px;
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  #mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 2px;
+    padding: 4px 8px 6px;
+  }
+
+  #mobile-tabs button {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 8px;
+    min-height: 36px;
+    padding: 7px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #mobile-tabs button:hover {
+    background: var(--panel-2);
+    color: var(--text);
+  }
+
+  #mobile-tabs button[aria-selected="true"] {
+    background: rgba(25, 75, 253, 0.22);
+    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  #sidebar-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 10px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Keep Auspatious credit & issues link accessible in the Save tab without
+     taking space away from Search / Area / Look. */
+  #sidebar header {
+    display: none;
+  }
+
+  #sidebar[data-tab="save"] header {
+    display: block;
+    order: 99;
+    padding: 4px 2px 0;
+  }
+
+  #sidebar[data-tab="save"] header h1,
+  #sidebar[data-tab="save"] header .tagline,
+  #sidebar[data-tab="save"] header br {
+    display: none;
+  }
+
+  #sidebar[data-tab="search"] .panel:not([data-mobile-tab="search"]),
+  #sidebar[data-tab="area"] .panel:not([data-mobile-tab="area"]),
+  #sidebar[data-tab="look"] .panel:not([data-mobile-tab="look"]),
+  #sidebar[data-tab="save"] .panel:not([data-mobile-tab="save"]) {
+    display: none;
+  }
+
+  /* Prevent iOS Safari viewport auto-zoom on focus (requires >= 16px). */
+  .field input:not([type="range"]):not([type="checkbox"]),
+  .field select {
+    font-size: 16px;
+    padding: 9px 10px;
+  }
+
+  .input-with-clear input {
+    padding-right: 40px;
+  }
+
+  #items-list {
+    max-height: none;
+  }
+
+  #status-log {
+    height: 110px;
+  }
+
+  /* Place draw banner on the left so it never collides with top-right map controls. */
+  #draw-banner {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 10px;
+    right: 68px;
+    transform: none;
+    max-width: none;
+    justify-content: space-between;
+  }
+
+  /* Respect safe areas & keep bottom map controls clear of the collapsed sheet. */
+  .maplibregl-ctrl-top-right {
+    top: env(safe-area-inset-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+  }
+
+  .maplibregl-ctrl-bottom-left,
+  .maplibregl-ctrl-bottom-right {
+    bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ── Touch ergonomics (coarse pointers) ────────────────────────────────── */
+@media (pointer: coarse) {
+  button {
+    min-height: 40px;
+    padding: 9px 12px;
+  }
+
+  .clear-btn {
+    min-height: 32px;
+    min-width: 32px;
+    padding: 4px 8px;
+  }
+
+  .day-row {
+    padding: 10px 10px;
+  }
+
+  .expand-btn,
+  .reset-btn,
+  .redraw-btn {
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+
+  #place-results li {
+    padding: 10px 10px;
+    font-size: 14px;
+  }
+
+  .field input[type="range"] {
+    height: 32px;
+    touch-action: none;
+  }
+
+  .field input[type="range"]::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+  }
+
+  .field input[type="range"]::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+  }
+
+  .maplibregl-ctrl-group button {
+    width: 38px;
+    height: 38px;
+  }
+
+  .maplibregl-ctrl-group button.basemap-toggle-btn {
+    min-width: 48px;
+    height: 38px;
+    font-size: 11px;
+  }
 }
