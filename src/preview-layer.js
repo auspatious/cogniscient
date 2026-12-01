@@ -185,7 +185,9 @@ export function createPreviewLayer(id = 'preview-overlay') {
     onAdd(mapInstance, glCtx) {
       map = mapInstance;
       gl = glCtx;
-      maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+      const rawMax = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+      const isMobile = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+      maxTexSize = isMobile ? Math.min(rawMax, 2048) : rawMax;
       dataFilter = gl.getExtension('OES_texture_float_linear') ? gl.LINEAR : gl.NEAREST;
 
       program = createProgram(gl);

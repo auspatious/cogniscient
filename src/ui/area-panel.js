@@ -7,8 +7,8 @@ const STEP = 128;
 
 let lastPaintKey = null;
 
-export function renderAreaPanel(el, { onDraw, onClear }) {
-  subscribe(() => paint(el, onDraw, onClear));
+export function renderAreaPanel(el, { onDraw, onUseView, onClear }) {
+  subscribe(() => paint(el, onDraw, onUseView, onClear));
 }
 
 function tierClass(tier) {
@@ -22,7 +22,7 @@ function sizeLabel(s) {
   return `${s.width} × ${s.height} px at ${mPerPx.toFixed(1)} m/px`;
 }
 
-function paint(el, onDraw, onClear) {
+function paint(el, onDraw, onUseView, onClear) {
   const bbox = state.drawnBbox;
 
   if (!bbox) {
@@ -30,10 +30,14 @@ function paint(el, onDraw, onClear) {
     lastPaintKey = 'empty';
     el.innerHTML = `
       <h2>Area</h2>
-      <button id="draw-btn">Draw rectangle</button>
-      <p class="hint">Click, then click-drag on the map to pick your area.</p>
+      <div class="row">
+        <button id="draw-btn">Draw rectangle</button>
+        <button id="use-view-btn" class="secondary" title="Select ~70% of the visible map area">Use view</button>
+      </div>
+      <p class="hint">Drag on the map to draw a box, or tap Use view to capture what's on screen.</p>
     `;
     el.querySelector('#draw-btn').addEventListener('click', onDraw);
+    el.querySelector('#use-view-btn').addEventListener('click', onUseView);
     return;
   }
 
@@ -66,6 +70,7 @@ function paint(el, onDraw, onClear) {
     <h2>Area <span class="badge">${overLimit ? 'too large' : 'ready'}</span></h2>
     <div class="row">
       <button id="draw-btn">Redraw</button>
+      <button id="use-view-btn" class="secondary" title="Select ~70% of the visible map area">Use view</button>
       <button id="clear-btn" class="secondary">Clear</button>
     </div>
     <p class="hint">${state.drawnAreaKm2.toFixed(1)} km² · box native max <b>${nativeMax} px</b> at ${state.nativeGSD} m/px.</p>
@@ -74,10 +79,11 @@ function paint(el, onDraw, onClear) {
       <input id="tw" type="range" min="${sliderMin}" max="${sliderMax}" step="${STEP}" value="${currentWidth}" ${collapsed ? 'disabled title="Already at native resolution — nothing smaller to choose from"' : ''} />
     </div>
     <div id="tw-badge"><span class="badge ${tierClass(estNow.tier)}">fetches ~${estNow.megabytes.toFixed(0)} MB · ${tierLabel(estNow.tier)}</span></div>
-    ${overLimit ? `<p class="hint" style="color:var(--danger)">Exceeds ${HARD_LIMIT_KM2.toLocaleString()} km² hard limit — redraw smaller.</p>` : ''}
+    ${overLimit ? `<p class="hint" style="color:var(--danger)">Exceeds ${HARD_LIMIT_KM2.toLocaleString()} km² hard limit — zoom in or redraw smaller.</p>` : ''}
   `;
 
   el.querySelector('#draw-btn').addEventListener('click', onDraw);
+  el.querySelector('#use-view-btn').addEventListener('click', onUseView);
   el.querySelector('#clear-btn').addEventListener('click', onClear);
 
   const tw = el.querySelector('#tw');

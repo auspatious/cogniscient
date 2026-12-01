@@ -17,8 +17,10 @@ import { renderVisualisePanel } from './ui/visualise-panel.js';
 import { renderExportPanel } from './ui/export-panel.js';
 import { renderSharePanel } from './ui/share-panel.js';
 import { renderStatusPanel } from './ui/status-panel.js';
+import { createMobileSheet } from './ui/mobile-sheet.js';
+import { computeInsetBbox } from './view-bbox.js';
 import { buildStacProvenance } from './stac-provenance.js';
-import { log } from './log.js';
+import { log, onLog } from './log.js';
 import { parseParams, buildParams, urlStateToPatch } from './url-state.js';
 import { activeBands, exportBaseFilename } from './filename.js';
 
@@ -86,14 +88,48 @@ map.addControl(previewControl, 'top-right');
 
 renderStatusPanel(document.getElementById('panel-status'));
 
+// Responsive mobile bottom sheet (no-op on desktop > 768px). When opening a
+// shared link with a box on mobile, start collapsed so the preview is visible.
+const mobileSheet = createMobileSheet({
+  initialState: urlState.bbox ? 'peek' : 'half',
+  initialTab: urlState.bbox ? 'area' : 'search',
+});
+onLog((cls, msg) => mobileSheet.setStatus(cls, msg));
+
 window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => {
   log.err(`Unexpected error: ${e.reason?.message ?? e.reason}`);
 });
 
-renderSearchPanel(document.getElementById('panel-search'), { onChange: runSearch, map });
+function useCurrentView() {
+  const rect = map.getContainer().getBoundingClientRect();
+  const bottomInset = mobileSheet.getBottomInsetForView();
+  const bbox = computeInsetBbox({
+    width: rect.width,
+    height: rect.height,
+    bottomInset,
+    fraction: 0.7,
+    unproject: (pt) => map.unproject(pt),
+  });
+  draw.setBbox(bbox);
+  onDrawnBbox({ bbox });
+}
+
+renderSearchPanel(document.getElementById('panel-search'), {
+  onChange: runSearch,
+  map,
+  getFitBoundsPadding: () => mobileSheet.getFitBoundsPadding(),
+  onPlaceChosen: () => {
+    if (mobileSheet.isMobile()) mobileSheet.setState('peek');
+  },
+});
 renderAreaPanel(document.getElementById('panel-area'), {
-  onDraw: () => { log.info('Click-drag on the map to draw.'); draw.start(); },
+  onDraw: () => {
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    log.info(coarse ? 'Drag with one finger on the map to draw.' : 'Click-drag on the map to draw.');
+    draw.start();
+  },
+  onUseView: useCurrentView,
   onClear: () => { draw.clear(); log.info('Cleared box.'); },
 });
 renderItemsPanel(document.getElementById('panel-items'), {
@@ -105,6 +141,11 @@ renderItemsPanel(document.getElementById('panel-items'), {
 renderVisualisePanel(document.getElementById('panel-visualise'));
 renderExportPanel(document.getElementById('panel-export'), { onDownload: download, onDownloadStac: downloadStac });
 renderSharePanel(document.getElementById('panel-share'));
+
+document.getElementById('draw-cancel')?.addEventListener('click', () => {
+  draw.cancel();
+  log.info('Cancelled drawing.');
+});
 
 // 'style.load' fires on every style load (including basemap switches), where
 // MapLibre wipes custom sources/layers — re-add footprints, box, and preview.
@@ -120,7 +161,7 @@ map.on('load', () => {
   log.ok('Ready. Draw a box, pick a day, tweak the look, download.');
   if (urlState.bbox) {
     draw.setBbox(urlState.bbox);
-    onDrawnBbox({ bbox: urlState.bbox });
+    onDrawnBbox({ bbox: urlState.bbox, fromRestore: true });
     if (urlState.selectedDatetime) set({ selectedDay: urlState.selectedDatetime });
   }
   runSearch();
@@ -180,7 +221,7 @@ function syncFootprints() {
 
 /* ── Rectangle draw ───────────────────────────────────────────────────── */
 
-function onDrawnBbox({ bbox }) {
+function onDrawnBbox({ bbox, fromRestore = false }) {
   if (!bbox) {
     set({ drawnBbox: null, drawnAreaKm2: 0, itemsByDay: groupByDay(state.items, null), selectedDay: null });
     syncFootprints();
@@ -201,10 +242,16 @@ function onDrawnBbox({ bbox }) {
   if (areaKm2 > HARD_LIMIT_KM2) log.err(`Box ${areaKm2.toFixed(0)} km² — over ${HARD_LIMIT_KM2} km² limit.`);
   else log.info(`Box: ${areaKm2.toFixed(1)} km²`);
   placeName(bbox).then((place) => { if (place) log.info(`Region: ${place}`); });
+  if (!fromRestore && mobileSheet.isMobile()) {
+    mobileSheet.setTab('area');
+    mobileSheet.setState('half');
+  }
   if (stillValid) startFetch();
 }
 
-const draw = createRectangleDraw(map, onDrawnBbox);
+const draw = createRectangleDraw(map, onDrawnBbox, {
+  onStateChange: (drawing) => mobileSheet.setDrawing(drawing),
+});
 
 /* ── Day selection ────────────────────────────────────────────────────── */
 
@@ -215,6 +262,9 @@ function selectDay(day) {
   if (!state.drawnBbox) {
     log.info(`Selected ${day}. Draw a rectangle to load a preview.`);
     return;
+  }
+  if (mobileSheet.isMobile() && mobileSheet.getState() === 'full') {
+    mobileSheet.setState('half');
   }
   log.info(`Selected ${day}.`);
   startFetch();
@@ -361,7 +411,9 @@ function triggerDownload(blob, filename) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // Defer revocation so iOS Safari finishes initiating the download before the
+  // object URL disappears.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function download() {

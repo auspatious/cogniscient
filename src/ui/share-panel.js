@@ -11,6 +11,17 @@ export function renderSharePanel(el) {
   const btn = el.querySelector('#share-btn');
   const label = btn.textContent;
   btn.addEventListener('click', async () => {
+    const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: document.title, url: location.href });
+        log.ok('Shared link.');
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        // Fall through to clipboard copy if Web Share fails.
+      }
+    }
     try {
       await navigator.clipboard.writeText(location.href);
       btn.textContent = 'Copied!';

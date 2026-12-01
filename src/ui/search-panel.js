@@ -7,7 +7,7 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-export function renderSearchPanel(el, { onChange, map }) {
+export function renderSearchPanel(el, { onChange, map, onPlaceChosen, getFitBoundsPadding }) {
   el.innerHTML = `
     <h2>Search</h2>
     <div class="field place-field">
@@ -62,11 +62,14 @@ export function renderSearchPanel(el, { onChange, map }) {
   function chooseResult(i) {
     const r = results[i];
     if (!r) return;
-    map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: 40, maxZoom: 16 });
+    const padding = getFitBoundsPadding?.() ?? 40;
+    map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding, maxZoom: 16 });
     placeInput.value = r.label;
+    placeInput.blur();
     results = [];
     activeIndex = -1;
     placeResults.innerHTML = '';
+    onPlaceChosen?.(r);
   }
 
   placeInput.addEventListener('input', (e) => {
@@ -99,12 +102,17 @@ export function renderSearchPanel(el, { onChange, map }) {
     }
   });
 
-  // Single date-range picker — one input, one dialog.
+  // Single date-range picker — one input, one dialog. disableMobile keeps
+  // range selection working on iOS/Android (native <input type="date"> only
+  // supports single dates), and appendTo: document.body prevents clipping
+  // inside the scrollable mobile bottom sheet.
   flatpickr(el.querySelector('#date-range'), {
     mode: 'range',
     dateFormat: 'Y-m-d',
     defaultDate: [state.dateFrom, state.dateTo],
     maxDate: 'today',
+    disableMobile: true,
+    appendTo: document.body,
     onChange: (dates) => {
       if (dates.length !== 2) return;
       const [from, to] = dates.map((d) => d.toISOString().slice(0, 10));

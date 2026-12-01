@@ -17,8 +17,13 @@ behaviour should update this file in the same commit. No drift!
      cycles results, enter or click picks one and `fitBounds`es the map to
      it; the map's existing `moveend` handler re-triggers the STAC search.
      Results float over the rest of the panel rather than pushing it down.
-2. **Draw a box**: the user draws a rectangle on the map to define the
-   export area. A stray click (zero-size box) cancels instead of drawing.
+2. **Draw a box**: the user draws a rectangle on the map (click-drag on
+   desktop, single-finger touch-drag on mobile; multi-touch is ignored and
+   Escape or the floating Cancel banner aborts without clearing an existing
+   box) to define the export area, or taps **Use view** to capture ~70% of
+   the currently visible map viewport (`computeInsetBbox` in `view-bbox.js`,
+   accounting for the mobile bottom sheet). A stray click/tap (zero-size
+   box) cancels instead of drawing.
 3. **Pick a day**: results are grouped by acquisition day (`groupByDay` in
    `mosaic.js`). A day only appears once a box is drawn if at least one of
    its scenes intersects the box, but each day shows *every* scene the
@@ -291,6 +296,24 @@ behaviour should update this file in the same commit. No drift!
   secondary, #232323 dark panels, rounded corners, Auspatious favicon.
 - Header: app name "Cogniscient", tagline, "Built with ❤️ by Auspatious"
   link, and a link to GitHub issues.
+- **Mobile & touch support** (`<= 768px`, `mobile-sheet.js` + `style.css`):
+  - Full-screen map (`100dvh`, `viewport-fit=cover`, safe-area-inset aware)
+    stays fixed behind a 3-state draggable/tappable bottom sheet (`peek` /
+    `half` / `full`) so the WebGL canvas never resizes when moving the sheet.
+  - 4-tab bar (`Search`, `Area & Days`, `Look`, `Save`) keeps the map live
+    above the sheet while picking days or dragging `Look` sliders; a 1-line
+    status mirror in the peek header surfaces `log` updates even while
+    collapsed. When opening a shared URL with a box on mobile, the sheet
+    starts collapsed in `peek` so the preview is immediately visible; during
+    touch drawing, the sheet tucks away and a floating banner shows a Cancel
+    button.
+  - Coarse-pointer ergonomics: larger tap targets and 24 px slider thumbs
+    (`touch-action: none`), `16px` inputs/selects to prevent iOS Safari
+    auto-zoom, flatpickr range calendar pinned to `document.body` with
+    `disableMobile: true`, deferred `URL.revokeObjectURL` for iOS Safari
+    downloads, native `navigator.share` on touch devices with clipboard
+    fallback, and a 2048 px WebGL preview texture cap on mobile (exports
+    still use full-resolution cached arrays).
 
 ## Architecture and deployment
 
