@@ -8,7 +8,8 @@
  *    STAC + COG overview pipeline as the web app and CLI
  */
 
-import { parseOgRequest, buildOgMeta, renderOgJpeg } from './og.js';
+import { parseOgRequest, buildOgMeta, renderOgJpeg, isCrawlerUserAgent } from './og.js';
+import { placeLabel } from '../src/geocode.js';
 
 function escapeAttr(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -83,6 +84,31 @@ async function handleOgImage(request, url, ctx) {
   }
 }
 
+const PLACE_TIMEOUT_MS = 2500;
+
+async function cachedPlaceLabel(origin, bbox, ctx) {
+  const key = bbox.map((n) => n.toFixed(3)).join('_');
+  const cache = caches.default;
+  const cacheKey = new Request(`${origin}/__og_place?bbox=${key}`, { method: 'GET' });
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const text = (await cached.text()).trim();
+    return text || null;
+  }
+
+  const label = await placeLabel(bbox, { timeoutMs: PLACE_TIMEOUT_MS });
+  if (label) {
+    const res = new Response(label, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+      },
+    });
+    ctx.waitUntil(cache.put(cacheKey, res));
+  }
+  return label;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -97,7 +123,16 @@ export default {
       return asset;
     }
 
-    const meta = buildOgMeta(url.origin, url.search);
+    const parsed = parseOgRequest(url.search);
+    if (!parsed) return asset;
+
+    // Only look up the human-readable place name for link-preview crawlers so
+    // normal browser page loads stay instant (0 ms added).
+    const place = isCrawlerUserAgent(request.headers.get('user-agent'))
+      ? await cachedPlaceLabel(url.origin, parsed.bbox, ctx)
+      : null;
+
+    const meta = buildOgMeta(url.origin, url.search, { place });
     if (!meta) return asset;
 
     return new HTMLRewriter()

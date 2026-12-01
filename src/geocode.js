@@ -173,7 +173,7 @@ export function pickWikidataLandmark(bindings, [w, s, e, n], { skipNames = new S
 // geographic feature *inside* the drawn box (filtering out dated events via
 // P585), solving single-point reverse-geocode misses (off-centre landmarks,
 // inner rooms/carparks, and open-water / island boxes).
-async function landmarkIn([w, s, e, n], opts) {
+async function landmarkIn([w, s, e, n], opts, timeoutMs = 4000) {
   const sparql = `SELECT ?itemLabel ?sitelinks ?coord WHERE {
     SERVICE wikibase:box {
       ?item wdt:P625 ?coord .
@@ -189,15 +189,19 @@ async function landmarkIn([w, s, e, n], opts) {
   const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
   const res = await fetch(url, {
     headers: { ...uaHeaders, Accept: 'application/sparql-results+json' },
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(Math.max(200, timeoutMs)),
   });
   if (!res.ok) return null;
   const j = await res.json();
   return pickWikidataLandmark(j.results?.bindings, [w, s, e, n], opts);
 }
 
-/** Returns a slugified place name for the drawn export bbox [w, s, e, n], or null. */
-export async function placeName([w, s, e, n]) {
+/**
+ * Returns a human-readable place label (e.g. "Sydney Harbour Bridge", "Weipa")
+ * for the drawn export bbox [w, s, e, n], or null. `timeoutMs` caps total
+ * lookup time so edge link-preview handlers never stall.
+ */
+export async function placeLabel([w, s, e, n], { timeoutMs = 4000 } = {}) {
   const lon = (w + e) / 2;
   const lat = (s + n) / 2;
   const extent = Math.max(e - w, n - s);
@@ -205,12 +209,13 @@ export async function placeName([w, s, e, n]) {
   const key = `${w.toFixed(3)},${s.toFixed(3)},${e.toFixed(3)},${n.toFixed(3)}`;
   if (cache.has(key)) return cache.get(key);
 
-  let slug = null;
+  const deadline = Date.now() + timeoutMs;
+  let label = null;
   try {
     const url =
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
       `&lat=${lat}&lon=${lon}&zoom=${zoom}&layer=address,poi,natural,manmade&extratags=1&accept-language=en`;
-    const res = await fetch(url, { headers: uaHeaders, signal: AbortSignal.timeout(4000) });
+    const res = await fetch(url, { headers: uaHeaders, signal: AbortSignal.timeout(timeoutMs) });
     if (res.ok) {
       const nom = classifyNominatim(await res.json(), extent);
       let name = nom.landmark;
@@ -222,7 +227,8 @@ export async function placeName([w, s, e, n]) {
       //    Harbour Bridge). Only override a known suburb/town if genuinely notable.
       //  - Medium boxes (0.1–2 deg) with only a state/country: name the most
       //    prominent island/park/feature inside open-water or wilderness boxes.
-      if (!name && (extent < 0.1 || (!nom.local && extent < 2))) {
+      const remaining = deadline - Date.now();
+      if (!name && remaining > 250 && (extent < 0.1 || (!nom.local && extent < 2))) {
         const wide = extent >= 0.1;
         const a = nom.address;
         const skipNames = wide
@@ -233,7 +239,7 @@ export async function placeName([w, s, e, n]) {
               .map((v) => v.toLowerCase()),
           );
         try {
-          const hit = await landmarkIn([w, s, e, n], { skipNames, wide });
+          const hit = await landmarkIn([w, s, e, n], { skipNames, wide }, remaining);
           if (hit) {
             const beatsLocal = nom.local ? (hit.score >= 8 && hit.sitelinks >= 10) : hit.score >= 1;
             if (beatsLocal) name = hit.name;
@@ -244,13 +250,19 @@ export async function placeName([w, s, e, n]) {
       }
 
       name ||= nom.local || nom.broad;
-      if (name) slug = slugify(name) || null;
+      if (name) label = name.trim() || null;
     }
   } catch {
     /* offline, timeout, or blocked: fine, no place name */
   }
-  cache.set(key, slug);
-  return slug;
+  if (label !== null || timeoutMs >= 4000) cache.set(key, label);
+  return label;
+}
+
+/** Returns a slugified place name for the drawn export bbox [w, s, e, n], or null. */
+export async function placeName(bbox) {
+  const label = await placeLabel(bbox);
+  return label ? slugify(label) || null : null;
 }
 
 /**

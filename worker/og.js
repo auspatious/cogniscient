@@ -93,6 +93,16 @@ export function parseOgRequest(search) {
   return { state, bbox, day, width, height, canonicalQuery: canonical.toString() };
 }
 
+const BRAND = "Auspatious' Cogniscient";
+
+// Link-preview crawlers that actually read <meta property="og:*"> — normal
+// browser visits skip reverse-geocoding so page loads stay instant (0 ms).
+const CRAWLER_UA_RE = /\b(linkedinbot|slackbot|discordbot|twitterbot|facebookexternalhit|facebot|whatsapp|telegrambot|applebot|bluesky|mastodon|embedly|skypeuripreview|iframely|meta-externalagent|bot|crawler|spider|preview)\b/i;
+
+export function isCrawlerUserAgent(ua) {
+  return Boolean(ua && CRAWLER_UA_RE.test(ua));
+}
+
 function lookLabel(state) {
   if (PRESET_LABELS[state.preset]) return PRESET_LABELS[state.preset];
   if (state.vizMode === 'single') return `Single band (${state.singleBand})`;
@@ -101,14 +111,18 @@ function lookLabel(state) {
 }
 
 /** Builds Open Graph metadata for a shared Cogniscient link, or `null` if none. */
-export function buildOgMeta(origin, search) {
+export function buildOgMeta(origin, search, { place = null } = {}) {
   const parsed = parseOgRequest(search);
   if (!parsed) return null;
   const { state, day, width, height, canonicalQuery } = parsed;
   const look = lookLabel(state);
+  const title = place
+    ? `${place} — ${day} · ${look} | ${BRAND}`
+    : `${BRAND} — ${day} · ${look}`;
+  const ofPlace = place ? ` of ${place}` : '';
   return {
-    title: `Cogniscient — ${day} · ${look}`,
-    description: `Sentinel-2 ${look.toLowerCase()} satellite image captured ${day}. Open in Cogniscient to explore and export.`,
+    title,
+    description: `Sentinel-2 ${look.toLowerCase()} satellite image${ofPlace} captured ${day}. Open in ${BRAND} to explore and export.`,
     imageUrl: `${origin}/og.jpg?${canonicalQuery}`,
     canonicalUrl: `${origin}/?${canonicalQuery}`,
     width,
