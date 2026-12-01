@@ -1,8 +1,9 @@
-import { fromUrl, Pool, writeArrayBuffer } from 'geotiff';
+import { fromUrl, Pool } from 'geotiff';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { booleanIntersects } from '@turf/boolean-intersects';
 import { colormapLUT } from './colormap.js';
 import { encodeImage, MIME } from './encode.js';
+import { writeCOG } from './cog-writer.js';
 import { parseUtmEpsg, utmProj, utmRowConstants, projectPoint, unprojectPoint } from './utm.js';
 
 export { utmProj, projectPoint, unprojectPoint };
@@ -121,7 +122,7 @@ export function reprojectBbox(bbox4326, epsg) {
 async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, signal) {
   const tiff = await openAsset(href);
   const { first, overviews } = await getOverviews(tiff);
-  const epsg = first.geoKeys?.ProjectedCSTypeGeoKey ?? itemEpsg;
+  const epsg = first.getGeoKeys()?.ProjectedCSTypeGeoKey ?? itemEpsg;
   const dbn = reprojectBbox(bbox4326, epsg);
   const [ox, oy] = first.getOrigin();
   const [rx0, ry0] = first.getResolution(); // ry0 negative on north-up rasters
@@ -621,16 +622,12 @@ export function toGeoTIFFBlob(arrays, drawnBbox, mode = 'rgb') {
     }
   }
 
-  const [w, s, e, n] = bbox;
-  const arrayBuffer = writeArrayBuffer(interleaved, {
+  const arrayBuffer = writeCOG(interleaved, {
     width: cropW,
     height: cropH,
-    ModelPixelScale: [(e - w) / cropW, (n - s) / cropH, 0],
-    ModelTiepoint: [0, 0, 0, w, n, 0],
-    GeographicTypeGeoKey: 4326,
-    GeogCitationGeoKey: 'WGS 84',
-    GTModelTypeGeoKey: 2,
-    GDAL_NODATA: isIndex ? 'nan' : '0',
+    samplesPerPixel: numBands,
+    bbox,
+    nodata: isIndex ? NaN : 0,
   });
   return { blob: new Blob([arrayBuffer], { type: 'image/tiff' }), width: cropW, height: cropH };
 }
