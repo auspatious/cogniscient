@@ -23,9 +23,6 @@ export function createMobileSheet({
   scrollEl = document.getElementById('sidebar-scroll'),
   tabsEl = document.getElementById('mobile-tabs'),
   whenCountEl = document.getElementById('when-tab-count'),
-  mapTopLeftEl = document.getElementById('map-top-left'),
-  drawBanner = document.getElementById('draw-banner'),
-  drawBannerText = document.getElementById('draw-banner-text'),
   initialState = 'half',
   initialTab = 'where',
 } = {}) {
@@ -101,16 +98,6 @@ export function createMobileSheet({
 
   function setDrawing(drawing) {
     if (sidebar) sidebar.dataset.drawing = drawing ? 'true' : 'false';
-    if (mapTopLeftEl) mapTopLeftEl.hidden = !!drawing;
-    if (drawBanner) {
-      drawBanner.hidden = !drawing;
-      if (drawing && drawBannerText) {
-        const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-        drawBannerText.textContent = coarse
-          ? 'Drag with one finger to draw a box'
-          : 'Click-drag on the map to draw a box';
-      }
-    }
   }
 
   // Tabs: tapping a new tab opens the sheet if collapsed; tapping the active

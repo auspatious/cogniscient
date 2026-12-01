@@ -17,6 +17,7 @@ import { renderVisualisePanel } from './ui/visualise-panel.js';
 import { renderSharePanel } from './ui/share-panel.js';
 import { renderStatusPanel } from './ui/status-panel.js';
 import { createMobileSheet } from './ui/mobile-sheet.js';
+import { createTopTray } from './ui/top-tray.js';
 import { computeInsetBbox } from './view-bbox.js';
 import { buildStacProvenance } from './stac-provenance.js';
 import { log, onLog } from './log.js';
@@ -107,7 +108,15 @@ const mobileSheet = createMobileSheet({
   initialState: urlState.bbox ? 'peek' : 'half',
   initialTab: urlState.bbox ? 'when' : 'where',
 });
-onLog((cls, msg) => mobileSheet.setStatus(cls, msg));
+const topTray = createTopTray();
+
+const TRAY_NOTIFY_RE = /^(Preview ready\.|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
+onLog((cls, msg) => {
+  mobileSheet.setStatus(cls, msg);
+  if (cls === 'err' || cls === 'warn' || TRAY_NOTIFY_RE.test(msg)) {
+    topTray.show(msg, { tone: cls });
+  }
+});
 subscribe((s) => mobileSheet.setWhenCount(s.itemsByDay.length));
 
 window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
@@ -158,11 +167,6 @@ renderItemsPanel(document.getElementById('panel-when'), {
 });
 renderVisualisePanel(document.getElementById('panel-what'));
 renderSharePanel(document.getElementById('panel-share'), { onDownload: download, onDownloadStac: downloadStac });
-
-document.getElementById('draw-cancel')?.addEventListener('click', () => {
-  draw.cancel();
-  log.info('Cancelled drawing.');
-});
 
 // 'style.load' fires on every style load (including basemap switches), where
 // MapLibre wipes custom sources/layers — re-add footprints, box, and preview.
@@ -276,7 +280,26 @@ function onDrawnBbox({ bbox, fromRestore = false }) {
 }
 
 const draw = createRectangleDraw(map, onDrawnBbox, {
-  onStateChange: (drawing) => mobileSheet.setDrawing(drawing),
+  onStateChange: (drawing) => {
+    mobileSheet.setDrawing(drawing);
+    if (drawing) {
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+      topTray.show(
+        coarse ? 'Drag with one finger to draw a box' : 'Click-drag on the map to draw a box',
+        {
+          tone: 'info',
+          actionLabel: 'Cancel',
+          onAction: () => {
+            draw.cancel();
+            log.info('Cancelled drawing.');
+          },
+          persist: true,
+        },
+      );
+    } else {
+      topTray.dismiss();
+    }
+  },
 });
 
 /* ── Day selection ────────────────────────────────────────────────────── */
