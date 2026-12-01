@@ -1,5 +1,5 @@
 /**
- * Responsive 3-state bottom sheet + 4-tab bar (Where / When / Look / Share)
+ * Responsive 3-state bottom sheet + 4-tab bar (Where / When / What / Share)
  * for narrow viewports (<= 768px). Complete no-op on desktop (> 768px), where
  * #sidebar stays a 360px column.
  *

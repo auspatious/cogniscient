@@ -286,7 +286,7 @@ behaviour should update this file in the same commit. No drift!
 
 - A floating **Jump to a place** search pill sits at the top-left of the
   map canvas, paired with four consistent sections in the same order on
-  both desktop and mobile: **Where**, **When**, **Look**, **Share** (plus a
+  both desktop and mobile: **Where**, **When**, **What**, **Share** (plus a
   collapsible **Activity log** utility panel underneath — open by default
   on desktop, collapsed inside Share on mobile and reachable with one tap
   on the peek status bar). No sidebar preview image (map overlay only).
@@ -295,7 +295,7 @@ behaviour should update this file in the same commit. No drift!
   - **When**: compact Dates range picker + instant client-side Max clouds
     slider (default 100%) directly above the live acquisition days list
     with per-scene inspector and optional Redraw.
-  - **Look**: combines band/index selection and display stretch in one
+  - **What**: combines band/index selection and display stretch in one
     panel (Reset in the panel header, Preset dropdown, band pickers, Colour
     map, then Min/Max/Gamma sliders — URL params stay `vmin`/`vmax`/`gamma`).
   - **Share**: two non-repeating subsections — **Link** (Copy link / native
@@ -315,7 +315,7 @@ behaviour should update this file in the same commit. No drift!
   - Full-screen map (`100dvh`, `viewport-fit=cover`, safe-area-inset aware)
     stays fixed behind a 3-state draggable/tappable bottom sheet (`peek` /
     `half` / `full`) so the WebGL canvas never resizes when moving the sheet.
-  - 4-tab bar (`Where`, `When` with live day-count badge, `Look`, `Share`)
+  - 4-tab bar (`Where`, `When` with live day-count badge, `What`, `Share`)
     matching the desktop headings 1-to-1; redundant panel `<h2>` titles
     hide on mobile so only useful badges/actions (`ready`, day count,
     `Reset`) appear. A 1-line status mirror in the peek header surfaces
