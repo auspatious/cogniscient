@@ -1,4 +1,4 @@
-import { Map, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl';
+import { Map, Marker, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -44,19 +44,41 @@ const OSM_STYLE = {
 const LOCATE_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
 
 /**
- * Lightweight, Safari-safe locate control using navigator.geolocation directly
+ * Lightweight, Safari-safe locate toggle using navigator.geolocation directly
  * (avoids MapLibre GeolocateControl's native-object Event copying / accuracy
  * circle quirks that can trigger "Script error." on mobile Safari).
+ * First click locates and shows a user-location dot; a second click (whether
+ * still locating or already active) cancels/turns it off and removes the dot.
  */
 export function createLocateControl({ getPadding, onLocate, onError } = {}) {
   let container, button;
-  let locating = false;
+  let marker = null;
+  let mode = 'off'; // 'off' | 'locating' | 'active'
+  let reqId = 0;
 
-  function setBusy(busy) {
-    locating = busy;
+  function setMode(next) {
+    mode = next;
     if (!button) return;
-    button.classList.toggle('locating', busy);
-    button.setAttribute('aria-busy', busy ? 'true' : 'false');
+    const isLocating = next === 'locating';
+    const isActive = next === 'active';
+    button.classList.toggle('locating', isLocating);
+    button.classList.toggle('active', isActive);
+    button.setAttribute('aria-busy', isLocating ? 'true' : 'false');
+    button.setAttribute('aria-pressed', isLocating || isActive ? 'true' : 'false');
+    const title = isLocating
+      ? 'Locating… click to cancel'
+      : isActive
+        ? 'Location shown — click to turn off'
+        : 'Find my location';
+    button.title = title;
+    button.setAttribute('aria-label', title);
+  }
+
+  function turnOff() {
+    reqId++;
+    marker?.remove();
+    marker = null;
+    setMode('off');
   }
 
   return {
@@ -66,27 +88,39 @@ export function createLocateControl({ getPadding, onLocate, onError } = {}) {
       button = document.createElement('button');
       button.type = 'button';
       button.className = 'locate-ctrl-btn';
-      button.title = 'Find my location';
-      button.setAttribute('aria-label', 'Find my location');
       button.innerHTML = LOCATE_ICON;
+      setMode('off');
 
       button.addEventListener('click', () => {
-        if (locating) return;
+        // Second click turns location off (or cancels an in-flight lookup).
+        if (mode !== 'off') {
+          turnOff();
+          return;
+        }
         if (!navigator?.geolocation?.getCurrentPosition) {
           onError?.('Location is not available in this browser.');
           return;
         }
-        setBusy(true);
+        const thisReq = ++reqId;
+        setMode('locating');
         try {
           navigator.geolocation.getCurrentPosition(
             (pos) => {
-              setBusy(false);
+              if (thisReq !== reqId) return;
               const lng = pos?.coords?.longitude;
               const lat = pos?.coords?.latitude;
               if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+                setMode('off');
                 onError?.("Couldn't read your location.");
                 return;
               }
+              if (!marker) {
+                const dot = document.createElement('div');
+                dot.className = 'user-location-dot';
+                marker = new Marker({ element: dot });
+              }
+              marker.setLngLat([lng, lat]).addTo(map);
+              setMode('active');
               const padding = getPadding?.() ?? 0;
               map.flyTo({
                 center: [lng, lat],
@@ -96,7 +130,8 @@ export function createLocateControl({ getPadding, onLocate, onError } = {}) {
               onLocate?.({ lng, lat });
             },
             (err) => {
-              setBusy(false);
+              if (thisReq !== reqId) return;
+              setMode('off');
               const code = err?.code;
               const msg = code === 1
                 ? 'Location permission denied.'
@@ -110,7 +145,8 @@ export function createLocateControl({ getPadding, onLocate, onError } = {}) {
             { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
           );
         } catch {
-          setBusy(false);
+          if (thisReq !== reqId) return;
+          setMode('off');
           onError?.("Couldn't get your location.");
         }
       });
@@ -119,6 +155,7 @@ export function createLocateControl({ getPadding, onLocate, onError } = {}) {
       return container;
     },
     onRemove() {
+      turnOff();
       container?.remove();
     },
   };

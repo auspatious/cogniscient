@@ -893,6 +893,20 @@ button:disabled {
   animation: locate-pulse 1s ease-in-out infinite;
 }
 
+#map .maplibregl-ctrl-group button.locate-ctrl-btn.active svg {
+  color: #5b82ff;
+}
+
+.user-location-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #3f6bfd;
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 6px rgba(25, 75, 253, 0.28), 0 2px 6px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
 @keyframes locate-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
