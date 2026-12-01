@@ -89,6 +89,10 @@ export function createMobileSheet({
     if (sidebar) sidebar.dataset.drawing = drawing ? 'true' : 'false';
   }
 
+  function setSearchOpen(open) {
+    if (sidebar) sidebar.dataset.searchOpen = open ? 'true' : 'false';
+  }
+
   // Tabs: tapping a new tab opens the sheet if collapsed; tapping the active
   // tab toggles between peek and half for quick one-thumb dismissal.
   tabsEl?.querySelectorAll('[data-tab-btn]').forEach((btn) => {
@@ -197,6 +201,7 @@ export function createMobileSheet({
     setContext,
     setWhenCount,
     setDrawing,
+    setSearchOpen,
     /**
      * Pixel height occluded at the bottom of the map when computing "Use view".
      * Accounts for the floating search pill at top on mobile too.
