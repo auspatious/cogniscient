@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  slugify, placeName, searchPlaces,
+  slugify, placeLabel, placeName, searchPlaces,
   zoomForExtent, classifyNominatim, pickWikidataLandmark,
 } from '../src/geocode.js';
 
@@ -152,6 +152,7 @@ describe('placeName', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     expect(await placeName([151.203, -33.858, 151.218, -33.846])).toBe('sydney-harbour-bridge');
+    expect(await placeLabel([151.203, -33.858, 151.218, -33.846])).toBe('Sydney Harbour Bridge');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain('layer=address,poi,natural,manmade');
     expect(fetchMock.mock.calls[0][0]).toContain('extratags=1');

@@ -310,12 +310,16 @@ behaviour should update this file in the same commit. No drift!
   `npm run build && npx wrangler deploy`.
   - **Dynamic link previews (Open Graph)**: when a shared link includes
     `bbox` and `datetime`, the Worker injects dynamic `og:title`,
-    `og:description`, `og:image`, and `twitter:card` tags into `index.html`
-    via `HTMLRewriter`, pointing at `/og.jpg?...`. `/og.jpg` renders a
-    ~600 px JPEG of the exact shared area, day, bands/index, colormap, and
-    stretch using the same pure-JS pipeline (`worker/og.js`, `usePool: false`)
-    and caches it at the Cloudflare edge (`caches.default`). Static assets
-    under `/assets/*` bypass the Worker via `run_worker_first: ["/", "/og.jpg"]`.
+    `og:description`, `og:image`, and `twitter:card` tags (branded
+    `Auspatious' Cogniscient`) into `index.html` via `HTMLRewriter`, pointing
+    at `/og.jpg?...`. For link-preview crawlers (`LinkedInBot`, `Slackbot`,
+    etc.), the Worker also resolves a human-readable place label via
+    `placeLabel()` (`2.5 s` timeout, cached 7 days in `caches.default`) so
+    normal browser loads add 0 ms. `/og.jpg` renders a ~600 px JPEG of the
+    exact shared area, day, bands/index, colormap, and stretch using the same
+    pure-JS pipeline (`worker/og.js`, `usePool: false`) and caches it at the
+    Cloudflare edge (`caches.default`). Static assets under `/assets/*`
+    bypass the Worker via `run_worker_first: ["/", "/og.jpg"]`.
 - Live at https://cogniscient.auspatious.com/.
 - Apache 2.0 licensed; credits to Auspatious, Element 84 / Earth Search,
   Copernicus Sentinel-2 on AWS Open Data, DEA notebook, MapTiler / OSM.
