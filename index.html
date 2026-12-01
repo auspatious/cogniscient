@@ -18,7 +18,7 @@
   </head>
   <body>
     <div id="app">
-      <aside id="sidebar" aria-label="Controls" data-sheet="half" data-tab="find">
+      <aside id="sidebar" aria-label="Controls" data-sheet="half" data-tab="where">
         <div id="sheet-chrome" class="mobile-only">
           <div id="sheet-handle" role="button" tabindex="0" aria-label="Drag or tap to resize controls">
             <div class="sheet-pill" aria-hidden="true"></div>
@@ -29,10 +29,9 @@
             </div>
           </div>
           <nav id="mobile-tabs" aria-label="Sections" role="tablist">
-            <button type="button" role="tab" data-tab-btn="find" aria-selected="true">Find</button>
-            <button type="button" role="tab" data-tab-btn="draw" aria-selected="false">Draw</button>
-            <button type="button" role="tab" data-tab-btn="pick" aria-selected="false">Pick<span id="pick-tab-count" class="tab-count" hidden></span></button>
-            <button type="button" role="tab" data-tab-btn="visualise" aria-selected="false">Visualise</button>
+            <button type="button" role="tab" data-tab-btn="where" aria-selected="true">Where</button>
+            <button type="button" role="tab" data-tab-btn="when" aria-selected="false">When<span id="when-tab-count" class="tab-count" hidden></span></button>
+            <button type="button" role="tab" data-tab-btn="look" aria-selected="false">Look</button>
             <button type="button" role="tab" data-tab-btn="share" aria-selected="false">Share</button>
           </nav>
         </div>
@@ -50,16 +49,16 @@
               Report issues <a href="https://github.com/auspatious/cogniscient/issues" target="_blank" rel="noopener">here</a>.
             </p>
           </header>
-          <section id="panel-find" class="panel" data-mobile-tab="find"></section>
-          <section id="panel-draw" class="panel" data-mobile-tab="draw"></section>
-          <section id="panel-pick" class="panel" data-mobile-tab="pick"></section>
-          <section id="panel-visualise" class="panel" data-mobile-tab="visualise"></section>
+          <section id="panel-where" class="panel" data-mobile-tab="where"></section>
+          <section id="panel-when" class="panel" data-mobile-tab="when"></section>
+          <section id="panel-look" class="panel" data-mobile-tab="look"></section>
           <section id="panel-share" class="panel" data-mobile-tab="share"></section>
           <section id="panel-status" class="panel panel-utility" data-mobile-tab="share" aria-live="polite"></section>
         </div>
       </aside>
       <main id="map-container">
         <div id="map"></div>
+        <div id="map-search" class="map-search"></div>
         <div id="map-spinner" aria-hidden="true"></div>
         <div id="draw-banner" role="status" aria-live="polite" hidden>
           <span id="draw-banner-text">Drag on the map to draw a box</span>

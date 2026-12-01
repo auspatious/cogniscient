@@ -2,7 +2,7 @@ import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
 import { createMap, BASEMAPS, setBasemap, createToggleControl } from './map.js';
-import { searchItems } from './stac.js';
+import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
 import { createPreviewLayer } from './preview-layer.js';
@@ -10,7 +10,7 @@ import { groupByDay } from './mosaic.js';
 import { streamComposite, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlob } from './export.js';
 import { outputSize } from './overviews.js';
 import { placeName } from './geocode.js';
-import { renderSearchPanel } from './ui/search-panel.js';
+import { renderPlaceSearch } from './ui/place-search.js';
 import { renderAreaPanel } from './ui/area-panel.js';
 import { renderItemsPanel } from './ui/items-panel.js';
 import { renderVisualisePanel } from './ui/visualise-panel.js';
@@ -91,10 +91,10 @@ renderStatusPanel(document.getElementById('panel-status'));
 // shared link with a box on mobile, start collapsed so the preview is visible.
 const mobileSheet = createMobileSheet({
   initialState: urlState.bbox ? 'peek' : 'half',
-  initialTab: urlState.bbox ? 'pick' : 'find',
+  initialTab: urlState.bbox ? 'when' : 'where',
 });
 onLog((cls, msg) => mobileSheet.setStatus(cls, msg));
-subscribe((s) => mobileSheet.setPickCount(s.itemsByDay.length));
+subscribe((s) => mobileSheet.setWhenCount(s.itemsByDay.length));
 
 window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => {
@@ -104,9 +104,11 @@ window.addEventListener('unhandledrejection', (e) => {
 function useCurrentView() {
   const rect = map.getContainer().getBoundingClientRect();
   const bottomInset = mobileSheet.getBottomInsetForView();
+  const topInset = mobileSheet.getTopInsetForView();
   const bbox = computeInsetBbox({
     width: rect.width,
     height: rect.height,
+    topInset,
     bottomInset,
     fraction: 0.7,
     unproject: (pt) => map.unproject(pt),
@@ -115,15 +117,14 @@ function useCurrentView() {
   onDrawnBbox({ bbox });
 }
 
-renderSearchPanel(document.getElementById('panel-find'), {
-  onChange: runSearch,
+renderPlaceSearch(document.getElementById('map-search'), {
   map,
   getFitBoundsPadding: () => mobileSheet.getFitBoundsPadding(),
   onPlaceChosen: () => {
     if (mobileSheet.isMobile()) mobileSheet.setState('peek');
   },
 });
-renderAreaPanel(document.getElementById('panel-draw'), {
+renderAreaPanel(document.getElementById('panel-where'), {
   onDraw: () => {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     log.info(coarse ? 'Drag with one finger on the map to draw.' : 'Click-drag on the map to draw.');
@@ -132,13 +133,15 @@ renderAreaPanel(document.getElementById('panel-draw'), {
   onUseView: useCurrentView,
   onClear: () => { draw.clear(); log.info('Cleared box.'); },
 });
-renderItemsPanel(document.getElementById('panel-pick'), {
+renderItemsPanel(document.getElementById('panel-when'), {
+  onDateChange: () => runSearch(false),
+  onCloudChange: applyCloudFilter,
   onSelect: selectDay,
   onRedraw: startFetch,
   isRedrawAvailable,
   map,
 });
-renderVisualisePanel(document.getElementById('panel-visualise'));
+renderVisualisePanel(document.getElementById('panel-look'));
 renderSharePanel(document.getElementById('panel-share'), { onDownload: download, onDownloadStac: downloadStac });
 
 document.getElementById('draw-cancel')?.addEventListener('click', () => {
@@ -157,7 +160,7 @@ map.on('style.load', () => {
 
 map.on('load', () => {
   mapReady = true;
-  log.ok('Ready. Find a place, draw a box, pick a day, visualise, share.');
+  log.ok('Ready. Frame an area, pick a day, tweak the look, share.');
   if (urlState.bbox) {
     draw.setBbox(urlState.bbox);
     onDrawnBbox({ bbox: urlState.bbox, fromRestore: true });
@@ -181,7 +184,7 @@ async function runSearch(debounce = false) {
   if (!mapReady) return;
   if (map.getZoom() < state.minSearchZoom) {
     setFootprints(map, []);
-    set({ items: [], itemsByDay: [] });
+    set({ allItems: [], items: [], itemsByDay: [] });
     return;
   }
   const b = map.getBounds();
@@ -189,21 +192,30 @@ async function runSearch(debounce = false) {
   searchAbort?.abort();
   searchAbort = new AbortController();
   try {
-    const items = await searchItems({
+    // Always fetch all scenes for the viewport + date range; Max clouds
+    // filters client-side instantaneously without re-querying STAC.
+    const allItems = await searchItems({
       bbox,
       dateFrom: state.dateFrom,
       dateTo: state.dateTo,
-      cloudCoverMax: state.cloudCoverMax,
       collection: state.collection,
       signal: searchAbort.signal,
     });
+    const items = filterItemsByCloud(allItems, state.cloudCoverMax);
     const itemsByDay = groupByDay(items, state.drawnBbox);
-    set({ items, itemsByDay });
+    set({ allItems, items, itemsByDay });
     syncFootprints();
     log.ok(`Search: ${items.length} item(s), ${itemsByDay.length} day(s).`);
   } catch (err) {
     if (err.name !== 'AbortError') log.err(`Search: ${err.message}`);
   }
+}
+
+function applyCloudFilter(maxCloud) {
+  const items = filterItemsByCloud(state.allItems, maxCloud);
+  const itemsByDay = groupByDay(items, state.drawnBbox);
+  set({ cloudCoverMax: maxCloud, items, itemsByDay });
+  syncFootprints();
 }
 
 function syncFootprints() {
@@ -242,7 +254,7 @@ function onDrawnBbox({ bbox, fromRestore = false }) {
   else log.info(`Box: ${areaKm2.toFixed(1)} km²`);
   placeName(bbox).then((place) => { if (place) log.info(`Region: ${place}`); });
   if (!fromRestore && mobileSheet.isMobile()) {
-    mobileSheet.setTab('draw');
+    mobileSheet.setTab('where');
     mobileSheet.setState('half');
   }
   if (stillValid) startFetch();

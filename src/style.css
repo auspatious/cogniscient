@@ -622,6 +622,86 @@ button:disabled {
   cursor: pointer;
 }
 
+.when-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Floating Place search pill anchored top-left over the map canvas. */
+.map-search {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 15;
+  width: 280px;
+  max-width: calc(100% - 96px);
+}
+
+.map-search[hidden] {
+  display: none;
+}
+
+.map-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  background: rgba(25, 25, 25, 0.88);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  transition: border-color 0.15s;
+}
+
+.map-search-box:focus-within {
+  border-color: var(--accent);
+}
+
+.map-search-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.map-search-box input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  padding: 0;
+}
+
+.map-search-box input::placeholder {
+  color: var(--muted);
+}
+
+.map-search-box .clear-btn {
+  position: static;
+  transform: none;
+  border-radius: 999px;
+  padding: 3px 8px;
+  min-height: 24px;
+  min-width: 24px;
+}
+
+.map-search-box .clear-btn[hidden] {
+  display: none;
+}
+
+.map-search #place-results:not(:empty) {
+  margin-top: 6px;
+  border-radius: 12px;
+  background: rgba(25, 25, 25, 0.96);
+  backdrop-filter: blur(10px);
+}
+
 /* Floating banner shown over the map while draw mode is active. */
 #draw-banner {
   position: absolute;
@@ -888,12 +968,27 @@ button:disabled {
     display: none;
   }
 
-  #sidebar[data-tab="find"] .panel:not([data-mobile-tab="find"]),
-  #sidebar[data-tab="draw"] .panel:not([data-mobile-tab="draw"]),
-  #sidebar[data-tab="pick"] .panel:not([data-mobile-tab="pick"]),
-  #sidebar[data-tab="visualise"] .panel:not([data-mobile-tab="visualise"]),
+  #sidebar[data-tab="where"] .panel:not([data-mobile-tab="where"]),
+  #sidebar[data-tab="when"] .panel:not([data-mobile-tab="when"]),
+  #sidebar[data-tab="look"] .panel:not([data-mobile-tab="look"]),
   #sidebar[data-tab="share"] .panel:not([data-mobile-tab="share"]) {
     display: none;
+  }
+
+  .map-search {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: 10px;
+    right: 68px;
+    width: auto;
+    max-width: none;
+  }
+
+  .map-search-box {
+    height: 42px;
+  }
+
+  .map-search-box input {
+    font-size: 16px;
   }
 
   /* Prevent iOS Safari viewport auto-zoom on focus (requires >= 16px). */

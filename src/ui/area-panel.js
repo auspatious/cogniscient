@@ -29,7 +29,7 @@ function paint(el, onDraw, onUseView, onClear) {
     if (lastPaintKey === 'empty') return;
     lastPaintKey = 'empty';
     el.innerHTML = `
-      <div class="panel-head"><h2>Draw</h2></div>
+      <div class="panel-head"><h2>Where</h2></div>
       <div class="row">
         <button id="draw-btn">Draw box</button>
         <button id="use-view-btn" class="secondary" title="Select ~70% of the visible map area">Use view</button>
@@ -68,7 +68,7 @@ function paint(el, onDraw, onUseView, onClear) {
 
   el.innerHTML = `
     <div class="panel-head has-meta">
-      <h2>Draw</h2>
+      <h2>Where</h2>
       <span class="badge ${overLimit ? 'danger' : 'ok'}">${overLimit ? 'too large' : 'ready'}</span>
     </div>
     <div class="row">

@@ -150,7 +150,7 @@ export function renderVisualisePanel(el) {
 
     el.innerHTML = `
       <div class="panel-head has-meta">
-        <h2>Visualise</h2>
+        <h2>Look</h2>
         <button type="button" id="reset-viz" class="reset-btn" title="Back to true colour, all defaults">Reset</button>
       </div>
       <div class="field">
