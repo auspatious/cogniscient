@@ -1,7 +1,7 @@
 import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
-import { createMap, BASEMAPS, setBasemap, createLocateControl } from './map.js';
+import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
@@ -51,6 +51,8 @@ if (import.meta.env.DEV) {
 // folded map → switch to Map); preview button shows open/slashed eye.
 const GLYPH_EARTH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18"/></svg>`;
 const GLYPH_MAP = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`;
+const GLYPH_TERRAIN_ON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9.5 7 14 15l2.5-3.5L21 19H3Z"/></svg>`;
+const GLYPH_TERRAIN_OFF = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9.5 7 14 15l2.5-3.5L21 19H3Z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
 const GLYPH_EYE_OPEN = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const GLYPH_EYE_CLOSED = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 5.2A10.4 10.4 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.1 3.9"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="M6.6 6.6A17.8 17.8 0 0 0 2 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.2-.9"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
 
@@ -80,6 +82,29 @@ subscribe(() => {
   setBasemap(map, state.basemap);
   refreshBasemapBtn();
 });
+
+// 3D terrain toggle (enabled by default; local UI state only).
+let terrainEnabled = true;
+const terrainBtn = document.getElementById('terrain-btn');
+function refreshTerrainBtn() {
+  if (!terrainBtn) return;
+  const tip = terrainEnabled ? '3D terrain on — click to turn off' : '3D terrain off — click to turn on';
+  terrainBtn.innerHTML = terrainEnabled ? GLYPH_TERRAIN_ON : GLYPH_TERRAIN_OFF;
+  terrainBtn.title = tip;
+  terrainBtn.setAttribute('aria-label', tip);
+  terrainBtn.setAttribute('aria-pressed', terrainEnabled ? 'true' : 'false');
+}
+terrainBtn?.addEventListener('click', () => {
+  terrainEnabled = !terrainEnabled;
+  applyTerrain(map, terrainEnabled);
+  if (!terrainEnabled && map.getPitch() > 0) {
+    map.easeTo({ pitch: 0, duration: 300 });
+  } else if (terrainEnabled && map.getPitch() < 15 && map.getZoom() >= 8) {
+    map.easeTo({ pitch: 45, duration: 400 });
+  }
+  refreshTerrainBtn();
+});
+refreshTerrainBtn();
 
 // Toggle button for hiding/showing the preview overlay without discarding the
 // cached fetch. Hidden until a preview is loaded; local UI state only.
@@ -207,8 +232,9 @@ renderVisualisePanel(document.getElementById('panel-what'));
 renderSharePanel(document.getElementById('panel-share'), { onDownload: download, onDownloadStac: downloadStac });
 
 // 'style.load' fires on every style load (including basemap switches), where
-// MapLibre wipes custom sources/layers — re-add footprints, box, and preview.
+// MapLibre wipes custom sources/layers — re-add terrain, footprints, box, and preview.
 map.on('style.load', () => {
+  applyTerrain(map, terrainEnabled);
   addFootprintLayers(map);
   if (state.drawnBbox) draw.setBbox(state.drawnBbox);
   previewLayer.attach(map);

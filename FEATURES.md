@@ -62,8 +62,12 @@ behaviour should update this file in the same commit. No drift!
      with whatever scenes are currently available. If it has none at all,
      its row just doesn't appear in the list until a fresh box/search
      brings it back — the rendered image is unaffected either way.
-4. **Preview**: a mosaicked RGB preview streams from the COGs and is shown
-   as an image overlay on the map, georeferenced inside the drawn box.
+4. **Preview**: a mosaicked RGB preview streams from the COGs, renders its
+   Mercator warp + stretch/gamma/colour-map shader on an offscreen WebGL2
+   canvas (`preview-layer.js`), and pushes it into a native MapLibre `image`
+   source + `raster` layer (`updateImage({ image: canvas })`, zero fade) so
+   adjusting look sliders repaints in real time and the preview drapes
+   accurately onto 3D terrain inside the drawn box.
 5. **Visualise** (one panel, combining band/index selection and look-tuning
    — they're one "how the pixels are computed and shown" concern):
    - A small "Reset" button beside the Preset label goes straight back to
@@ -216,19 +220,28 @@ behaviour should update this file in the same commit. No drift!
   Falls back to OSM raster on style error (e.g. local dev where the
   MapTiler key is rejected).
   - `map.setStyle()` wipes any source/layer not defined in the new style's
-    own JSON — i.e. everything this app adds itself (footprints, drawn
-    box, preview overlay). These re-add themselves on `'style.load'`
-    (fires on every style change, unlike `'load'`, which fires once ever)
-    so switching basemap never loses the current box/preview.
-- Directly below the basemap circle, a second circular glyph button
+    own JSON — i.e. everything this app adds itself (3D terrain DEM source,
+    footprints, drawn box, preview overlay). These re-add themselves on
+    `'style.load'` (fires on every style change, unlike `'load'`, which
+    fires once ever) so switching basemap never loses the current terrain,
+    box, or preview.
+- **3D terrain**: enabled by default using AWS Open Data Mapzen Terrarium
+  elevation tiles (`raster-dem`, `encoding: 'terrarium'`, `exaggeration: 1.5`,
+  `maxPitch: 85`, `NavigationControl({ visualizePitch: true })` via
+  `applyTerrain()` in `map.js`). Directly below the basemap circle, a
+  circular mountain glyph button (`#terrain-btn`, mountain when on, slashed
+  mountain when off) toggles 3D terrain off/on (eases pitch back to `0`
+  when turning off; gently tilts to `45°` when turning back on while flat
+  and zoomed in `>= 8`). Local UI state only, not part of the URL.
+- Directly below the terrain circle, a third circular glyph button
   (open eye when visible, slashed eye when hidden) toggles the preview
   overlay visibility without discarding the cached fetch or re-fetching; it
   stays hidden until a preview is loaded. Local UI state only, not part of
-  the URL. MapLibre's zoom, scale, and attribution controls plus a custom
-  Safari-safe locate toggle (`createLocateControl()` in `map.js` — first
-  click locates and shows a user-location dot; second click cancels or
-  turns it off and removes the dot) use matching dark-glass styling so all
-  map chrome shares one visual language.
+  the URL. MapLibre's zoom, compass, scale, and attribution controls plus a
+  custom Safari-safe locate toggle (`createLocateControl()` in `map.js` —
+  first click locates and shows a user-location dot; second click cancels
+  or turns it off and removes the dot) use matching dark-glass styling so
+  all map chrome shares one visual language.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in
@@ -287,7 +300,8 @@ behaviour should update this file in the same commit. No drift!
   doesn't pollute the back button.
 - Not included: the collection (`sentinel-2-l2a` — hardcoded, no UI to
   change it), camera position (already in the hash, see above), and the
-  preview-visibility toggle (ephemeral display state, not shareable).
+  terrain / preview-visibility toggles (ephemeral display state, not
+  shareable).
 
 ## UI
 
