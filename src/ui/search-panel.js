@@ -9,21 +9,21 @@ function escapeHtml(s) {
 
 export function renderSearchPanel(el, { onChange, map, onPlaceChosen, getFitBoundsPadding }) {
   el.innerHTML = `
-    <h2>Search</h2>
+    <div class="panel-head"><h2>Find</h2></div>
     <div class="field place-field">
-      <label for="place">Jump to a place</label>
+      <label for="place">Place</label>
       <div class="input-with-clear">
-        <input id="place" type="text" placeholder="Search a place…" autocomplete="off" />
+        <input id="place" type="text" placeholder="Town, landmark, or place…" autocomplete="off" />
         <button type="button" id="place-clear" class="clear-btn" aria-label="Clear" title="Clear">×</button>
       </div>
       <ul id="place-results"></ul>
     </div>
     <div class="field">
-      <label for="date-range">Date range</label>
+      <label for="date-range">Dates</label>
       <input id="date-range" type="text" readonly placeholder="Pick a range…" />
     </div>
     <div class="field">
-      <label for="cloud">Max cloud cover: <span id="cloud-val">${state.cloudCoverMax}%</span></label>
+      <label for="cloud">Max clouds: <span id="cloud-val">${state.cloudCoverMax}%</span></label>
       <input id="cloud" type="range" min="0" max="100" step="1" value="${state.cloudCoverMax}" />
     </div>
     <p class="hint" id="search-hint"></p>
@@ -137,8 +137,8 @@ export function renderSearchPanel(el, { onChange, map, onPlaceChosen, getFitBoun
   const updateHint = () => {
     const zoomedIn = map.getZoom() >= state.minSearchZoom;
     hint.textContent = zoomedIn
-      ? 'Footprints refresh as you pan and zoom.'
-      : 'Zoom in closer to see scene footprints.';
+      ? 'Pan and zoom to refresh footprints.'
+      : 'Zoom in closer to see footprints.';
   };
   updateHint();
   map.on('move', updateHint);

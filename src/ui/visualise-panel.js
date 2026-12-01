@@ -44,6 +44,7 @@ const RANGES = {
   index:  { vmin: [-1, 1, 0.01], vmax: [-1, 1, 0.01], gamma: [0.05, 2, 0.05] },
 };
 const VIZ_KEYS = ['vmin', 'vmax', 'gamma'];
+const VIZ_LABELS = { vmin: 'Min', vmax: 'Max', gamma: 'Gamma' };
 
 function rangesFor(mode) {
   return RANGES[mode] ?? RANGES.rgb;
@@ -148,12 +149,12 @@ export function renderVisualisePanel(el) {
     const showColormap = state.vizMode !== 'rgb';
 
     el.innerHTML = `
-      <h2>Visualise</h2>
+      <div class="panel-head has-meta">
+        <h2>Visualise</h2>
+        <button type="button" id="reset-viz" class="reset-btn" title="Back to true colour, all defaults">Reset</button>
+      </div>
       <div class="field">
-        <div class="field-header">
-          <label for="preset">Preset</label>
-          <button type="button" id="reset-viz" class="reset-btn" title="Back to true colour, all defaults">Reset</button>
-        </div>
+        <label for="preset">Preset</label>
         <select id="preset">
           ${PRESETS.map((p) => `<option value="${p.id}" ${state.preset === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}
         </select>
@@ -234,7 +235,7 @@ export function renderVisualisePanel(el) {
 function field(key, min, max, step, value, mode) {
   return `
     <div class="field">
-      <label>${key} <span data-val="${key}">${format(key, value, mode)}</span></label>
+      <label>${VIZ_LABELS[key] ?? key} <span data-val="${key}">${format(key, value, mode)}</span></label>
       <input data-input="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" />
     </div>`;
 }

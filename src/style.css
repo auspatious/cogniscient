@@ -104,6 +104,13 @@ body,
   display: none;
 }
 
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .panel h2 {
   margin: 0;
   font-family: var(--heading);
@@ -112,6 +119,76 @@ body,
   letter-spacing: 2px;
   color: var(--muted);
   font-weight: 700;
+}
+
+.panel-utility {
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subsection + .subsection {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.subhead {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+#panel-share select {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.status-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-summary {
+  font-family: var(--heading);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.status-summary::-webkit-details-marker {
+  display: none;
+}
+
+.status-summary::after {
+  content: '▸';
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.status-details[open] .status-summary::after {
+  content: '▾';
+}
+
+.status-details[open] #status-log {
+  margin-top: 8px;
 }
 
 .field {
@@ -715,24 +792,45 @@ button:disabled {
   }
 
   #mobile-tabs {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    display: flex;
     gap: 2px;
-    padding: 4px 8px 6px;
+    padding: 4px 6px 6px;
   }
 
   #mobile-tabs button {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     background: transparent;
     color: var(--muted);
     border: none;
     border-radius: 8px;
     min-height: 36px;
-    padding: 7px 4px;
+    padding: 6px 4px;
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+
+  .tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: rgba(25, 75, 253, 0.35);
+    color: var(--text);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .tab-count[hidden] {
+    display: none;
   }
 
   #mobile-tabs button:hover {
@@ -758,34 +856,50 @@ button:disabled {
     padding: 10px 12px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
-  /* Keep Auspatious credit & issues link accessible in the Save tab without
-     taking space away from Search / Area / Look. */
+  /* On mobile the active tab already names the section — hide redundant h2s
+     while preserving badges (Draw/Pick) and actions (Visualise Reset). */
+  .panel-head:not(.has-meta) {
+    display: none;
+  }
+
+  .panel-head.has-meta h2 {
+    display: none;
+  }
+
+  .panel-head .reset-btn {
+    margin-left: auto;
+  }
+
+  /* Keep Auspatious credit & issues link accessible in the Share tab without
+     taking space away from Find / Draw / Pick / Visualise. */
   #sidebar header {
     display: none;
   }
 
-  #sidebar[data-tab="save"] header {
+  #sidebar[data-tab="share"] header {
     display: block;
     order: 99;
     padding: 4px 2px 0;
   }
 
-  #sidebar[data-tab="save"] header h1,
-  #sidebar[data-tab="save"] header .tagline,
-  #sidebar[data-tab="save"] header br {
+  #sidebar[data-tab="share"] header h1,
+  #sidebar[data-tab="share"] header .tagline,
+  #sidebar[data-tab="share"] header br {
     display: none;
   }
 
-  #sidebar[data-tab="search"] .panel:not([data-mobile-tab="search"]),
-  #sidebar[data-tab="area"] .panel:not([data-mobile-tab="area"]),
-  #sidebar[data-tab="look"] .panel:not([data-mobile-tab="look"]),
-  #sidebar[data-tab="save"] .panel:not([data-mobile-tab="save"]) {
+  #sidebar[data-tab="find"] .panel:not([data-mobile-tab="find"]),
+  #sidebar[data-tab="draw"] .panel:not([data-mobile-tab="draw"]),
+  #sidebar[data-tab="pick"] .panel:not([data-mobile-tab="pick"]),
+  #sidebar[data-tab="visualise"] .panel:not([data-mobile-tab="visualise"]),
+  #sidebar[data-tab="share"] .panel:not([data-mobile-tab="share"]) {
     display: none;
   }
 
   /* Prevent iOS Safari viewport auto-zoom on focus (requires >= 16px). */
   .field input:not([type="range"]):not([type="checkbox"]),
-  .field select {
+  .field select,
+  #panel-share select {
     font-size: 16px;
     padding: 9px 10px;
   }
@@ -821,6 +935,13 @@ button:disabled {
   .maplibregl-ctrl-bottom-left,
   .maplibregl-ctrl-bottom-right {
     bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 360px) {
+  #mobile-tabs button {
+    font-size: 11px;
+    padding: 6px 2px;
   }
 }
 
