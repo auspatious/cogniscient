@@ -99,7 +99,7 @@ describe('buildStacProvenance', () => {
     });
     expect(out.assets.data).toEqual({
       href: 'cogniscient-2026-02-03-rgb-red-green-blue-1000px.tif',
-      type: 'image/tiff; application=geotiff',
+      type: 'image/tiff; application=geotiff; profile=cloud-optimized',
       roles: ['data'],
       title: 'Exported GeoTIFF',
     });

@@ -14,7 +14,7 @@ export const APP_URL = 'https://cogniscient.auspatious.com/';
 // asset, 'visual' is a rendered image meant for viewing, not analysis:
 // https://github.com/radiantearth/stac-spec/blob/master/best-practices.md#asset-roles
 function assetForFormat(format) {
-  if (format === 'tif') return { role: 'data', type: 'image/tiff; application=geotiff' };
+  if (format === 'tif') return { role: 'data', type: 'image/tiff; application=geotiff; profile=cloud-optimized' };
   if (format === 'jpg') return { role: 'visual', type: 'image/jpeg' };
   return { role: 'visual', type: 'image/png' };
 }

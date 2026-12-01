@@ -117,23 +117,21 @@ behaviour should update this file in the same commit. No drift!
      valid data. No georeferencing.
    - TIF saves the **raw** reflectance DN (`rgb`/`single`) or index values
      (`index`) — vmin/vmax/gamma/colormap are display-only and never baked
-     into it — as a georeferenced GeoTIFF (WGS-84 tie point + pixel scale
-     computed from the crop's sub-bbox, via geotiff.js's `writeArrayBuffer`),
-     3-band for `rgb`, 1-band for `single`/`index`.
-     - `rgb`/`single` are written as **uint16**, the same sample type the
-       source Sentinel-2 COGs use. Masked-out pixels are `0` (reusing raw
-       DN's own nodata convention) with a `GDAL_NODATA: '0'` tag. Values are
-       rounded and clamped into `[0, 65535]` before writing, since a
-       `Uint16Array` assignment truncates and wraps rather than doing
-       either of those.
-     - `index` stays **float32** — its values (e.g. NDVI's -1..1) can't be
-       represented as uint16 — with masked-out pixels as `NaN` and a
-       `GDAL_NODATA: 'nan'` tag, since reusing `0` there would be wrong (an
-       index value of exactly 0 is real data).
-     - It is **not** a tiled/overview Cloud-Optimized GeoTIFF — geotiff.js's
-       writer has no tiling/overview support, only flat single-strip TIFFs;
-       see the open question in the PR/commit that introduced this if that
-       changes.
+     into it — as a georeferenced **Cloud-Optimized GeoTIFF (OGC COG 1.0)**
+     (`src/cog-writer.js`, WGS-84 EPSG:4326 PixelIsArea tie point + pixel
+     scale computed from the crop's sub-bbox), 3-band for `rgb`, 1-band for
+     `single`/`index`:
+     - `rgb`/`single` are written as **uint16** with Deflate + Predictor 2,
+       matching the source Sentinel-2 COGs. Masked-out pixels are `0` with
+       `GDAL_NODATA: '0'`. Values are rounded and clamped into `[0, 65535]`.
+     - `index` stays **float32** with Deflate + Predictor 3 — its values
+       (e.g. NDVI's -1..1) can't be represented as uint16 — with masked-out
+       pixels as `NaN` and `GDAL_NODATA: 'nan'`.
+     - Internally tiled (`256×256`, nodata-padded edges) with a 2×
+       nodata-aware average overview pyramid (`NewSubfileType = 1`),
+       front-loaded IFDs + `TileOffsets`/`TileByteCounts`, GDAL structural
+       metadata ghost header (`LAYOUT=COG`), and tile data ordered coarsest
+       overview first → full-res last.
    - **Metadata**: a second button next to Download saves a minimal STAC
      Item (`src/stac-provenance.js`, `buildStacProvenance()`) describing how
      the export was produced — source-scene lineage (`derived_from` links
