@@ -22,7 +22,7 @@ export function renderExportPanel(el, { onDownload, onDownloadStac }) {
         <select id="fmt">
           <option value="png" ${state.viz.format === 'png' ? 'selected' : ''}>PNG</option>
           <option value="jpg" ${state.viz.format === 'jpg' ? 'selected' : ''}>JPG</option>
-          <option value="tif" ${state.viz.format === 'tif' ? 'selected' : ''}>GeoTIFF</option>
+          <option value="tif" ${state.viz.format === 'tif' ? 'selected' : ''}>COG</option>
         </select>
         <button id="dl-btn" ${canDl ? '' : 'disabled'} title="${reason || 'Save the current preview'}">Download</button>
         <button id="dl-stac-btn" ${canDl ? '' : 'disabled'} title="${reason || 'Save a STAC document describing how this export was produced'}">Metadata</button>
