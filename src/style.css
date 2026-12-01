@@ -970,7 +970,7 @@ button:disabled {
 
   #sidebar[data-tab="where"] .panel:not([data-mobile-tab="where"]),
   #sidebar[data-tab="when"] .panel:not([data-mobile-tab="when"]),
-  #sidebar[data-tab="look"] .panel:not([data-mobile-tab="look"]),
+  #sidebar[data-tab="what"] .panel:not([data-mobile-tab="what"]),
   #sidebar[data-tab="share"] .panel:not([data-mobile-tab="share"]) {
     display: none;
   }

@@ -141,7 +141,7 @@ renderItemsPanel(document.getElementById('panel-when'), {
   isRedrawAvailable,
   map,
 });
-renderVisualisePanel(document.getElementById('panel-look'));
+renderVisualisePanel(document.getElementById('panel-what'));
 renderSharePanel(document.getElementById('panel-share'), { onDownload: download, onDownloadStac: downloadStac });
 
 document.getElementById('draw-cancel')?.addEventListener('click', () => {
