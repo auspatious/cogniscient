@@ -22,6 +22,28 @@ export function setBasemap(map, id) {
   map.setStyle(basemap.style);
 }
 
+const TERRAIN_SOURCE_ID = 'terrain-dem';
+const TERRAIN_SOURCE = {
+  type: 'raster-dem',
+  tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+  tileSize: 256,
+  maxzoom: 15,
+  encoding: 'terrarium',
+  attribution: 'Terrain © Mapzen / AWS Open Data',
+};
+
+export function applyTerrain(map, enabled, exaggeration = 1.5) {
+  if (!map || !map.getStyle?.()) return;
+  if (enabled) {
+    if (!map.getSource(TERRAIN_SOURCE_ID)) {
+      map.addSource(TERRAIN_SOURCE_ID, TERRAIN_SOURCE);
+    }
+    map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration });
+  } else {
+    map.setTerrain(null);
+  }
+}
+
 // Fallback for origins the MapTiler key doesn't allow (e.g. local dev).
 const OSM_STYLE = {
   version: 8,
@@ -168,17 +190,18 @@ export function createMap(container, initialBasemapId = 'map') {
     style: initial.style,
     center: [0, 20],
     zoom: 1,
+    maxPitch: 85,
     hash: true,
   });
 
   // If the style fails to load (key restricted on this origin), fall back to OSM.
   map.once('error', (e) => {
-    if (map.isStyleLoaded()) return;
+    if (map.isStyleLoaded() || e.sourceId === TERRAIN_SOURCE_ID) return;
     console.warn('Basemap style failed, falling back to OSM:', e.error?.message);
     map.setStyle(OSM_STYLE);
   });
 
-  map.addControl(new NavigationControl({ visualizePitch: false }), 'top-right');
+  map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
   map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }));
 
   return map;
