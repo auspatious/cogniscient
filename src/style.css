@@ -602,26 +602,6 @@ button:disabled {
   to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
-/* Map toggle controls (SAT/MAP, HIDE/SHOW): MapLibre control buttons with a
-   text label instead of an icon — widen past the default 29px square so
-   4-letter labels fit comfortably without clipping or width jumps. */
-.maplibregl-ctrl-group button.basemap-toggle-btn {
-  width: auto;
-  min-width: 44px;
-  padding: 0 6px;
-  white-space: nowrap;
-  font: inherit;
-  font-family: var(--heading);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  color: #333;
-  cursor: pointer;
-}
-
 .when-filters {
   display: flex;
   flex-direction: column;
@@ -630,41 +610,95 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
-/* Floating Place search pill anchored top-left over the map canvas. */
-.map-search {
+/* Top-left floating stack over the map: collapsible Place search pill/circle
+   with circular dark-glass basemap (Earth/Map) and preview (Eye) toggles below. */
+.map-top-left {
   position: absolute;
   top: 12px;
   left: 12px;
   z-index: 15;
-  width: 280px;
-  max-width: calc(100% - 96px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
 }
 
-.map-search[hidden] {
+.map-top-left[hidden] {
   display: none;
+}
+
+.map-search {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+  width: 280px;
+  max-width: calc(100vw - 84px);
+  transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-search[data-collapsed="true"] {
+  width: 40px;
 }
 
 .map-search-box {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   height: 40px;
-  padding: 0 8px 0 12px;
+  padding: 0 8px 0 5px;
   background: rgba(25, 25, 25, 0.88);
   border: 1px solid var(--border);
   border-radius: 999px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(10px);
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
 
 .map-search-box:focus-within {
   border-color: var(--accent);
 }
 
-.map-search-icon {
-  color: var(--muted);
+.map-search-trigger {
   flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.map-search-trigger:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.map-search[data-collapsed="true"] .map-search-box {
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+
+.map-search[data-collapsed="true"] .map-search-box:hover {
+  border-color: var(--accent);
+  background: rgba(35, 35, 35, 0.95);
+}
+
+.map-search[data-collapsed="true"] .map-search-trigger {
+  width: 100%;
+  height: 100%;
+  color: var(--text);
+}
+
+.map-search[data-collapsed="true"] .map-search-box input,
+.map-search[data-collapsed="true"] .map-search-box .clear-btn {
+  display: none;
 }
 
 .map-search-box input {
@@ -700,6 +734,40 @@ button:disabled {
   border-radius: 12px;
   background: rgba(25, 25, 25, 0.96);
   backdrop-filter: blur(10px);
+}
+
+.map-actions {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-circle-btn {
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(25, 25, 25, 0.88);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.map-circle-btn:hover {
+  background: rgba(35, 35, 35, 0.95);
+  border-color: var(--accent);
+}
+
+.map-circle-btn[aria-pressed="false"] {
+  color: var(--muted);
 }
 
 /* Floating banner shown over the map while draw mode is active. */
@@ -975,12 +1043,19 @@ button:disabled {
     display: none;
   }
 
-  .map-search {
+  .map-top-left {
     top: calc(10px + env(safe-area-inset-top, 0px));
     left: 10px;
     right: 68px;
-    width: auto;
-    max-width: none;
+  }
+
+  .map-search {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .map-search[data-collapsed="true"] {
+    width: 42px;
   }
 
   .map-search-box {
@@ -989,6 +1064,11 @@ button:disabled {
 
   .map-search-box input {
     font-size: 16px;
+  }
+
+  .map-circle-btn {
+    width: 42px;
+    height: 42px;
   }
 
   /* Prevent iOS Safari viewport auto-zoom on focus (requires >= 16px). */
@@ -1089,11 +1169,5 @@ button:disabled {
   .maplibregl-ctrl-group button {
     width: 38px;
     height: 38px;
-  }
-
-  .maplibregl-ctrl-group button.basemap-toggle-btn {
-    min-width: 48px;
-    height: 38px;
-    font-size: 11px;
   }
 }

@@ -58,7 +58,13 @@
       </aside>
       <main id="map-container">
         <div id="map"></div>
-        <div id="map-search" class="map-search"></div>
+        <div id="map-top-left" class="map-top-left">
+          <div id="map-search" class="map-search"></div>
+          <div id="map-actions" class="map-actions">
+            <button type="button" id="basemap-btn" class="map-circle-btn" aria-label="Switch basemap"></button>
+            <button type="button" id="preview-btn" class="map-circle-btn" aria-label="Toggle preview" aria-pressed="true"></button>
+          </div>
+        </div>
         <div id="map-spinner" aria-hidden="true"></div>
         <div id="draw-banner" role="status" aria-live="polite" hidden>
           <span id="draw-banner-text">Drag on the map to draw a box</span>

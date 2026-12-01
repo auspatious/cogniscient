@@ -18,8 +18,11 @@ behaviour should update this file in the same commit. No drift!
      same silent-failure contract as reverse-geocoding for download
      filenames). Up/down cycles results, Enter or click picks one and
      `fitBounds`es the map to it; the map's existing `moveend` handler
-     re-triggers the STAC search. Hides automatically while draw mode is
-     active so it never collides with the draw banner.
+     re-triggers the STAC search. Once a region box is drawn, the search
+     pill collapses into a compact magnifying-glass circle (tap to expand,
+     dismiss to re-collapse; expands automatically again if the box is
+     cleared). Hides automatically with the top-left toggles while draw
+     mode is active so it never collides with the draw banner.
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
    Escape or the floating Cancel banner aborts without clearing an existing
@@ -207,21 +210,21 @@ behaviour should update this file in the same commit. No drift!
 ## Map
 
 - MapLibre GL with two MapTiler basemaps (`BASEMAPS` in `map.js`) — the
-  dark dataviz style (default, button reads "SAT") and satellite imagery
-  (button reads "MAP") — toggled via a compact button next to the zoom
-  controls (`createToggleControl()`, a small reusable button showing the
-  *target/action* clicking will take, also used for the preview-visibility
-  button below). Falls back to OSM raster on style error (e.g. local dev
-  where the MapTiler key is rejected).
+  dark dataviz style (default) and satellite imagery — toggled via a
+  circular dark-glass glyph button at the top-left of the map underneath
+  the floating Place search (globe/Earth glyph when switching to Satellite,
+  folded-map glyph when switching back to Map, with descriptive tooltips).
+  Falls back to OSM raster on style error (e.g. local dev where the
+  MapTiler key is rejected).
   - `map.setStyle()` wipes any source/layer not defined in the new style's
     own JSON — i.e. everything this app adds itself (footprints, drawn
     box, preview overlay). These re-add themselves on `'style.load'`
     (fires on every style change, unlike `'load'`, which fires once ever)
     so switching basemap never loses the current box/preview.
-- A second toggle button (same style) reads "HIDE"/"SHOW" for the action
-  clicking will take on the preview overlay, and shows/hides it without
-  discarding the cached fetch — the preview layer's visibility is toggled
-  without a re-fetch. Local UI state only, not part of the URL.
+- Directly below the basemap circle, a second circular glyph button
+  (open eye when visible, slashed eye when hidden) toggles the preview
+  overlay visibility without discarding the cached fetch or re-fetching.
+  Local UI state only, not part of the URL.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in

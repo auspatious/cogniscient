@@ -4,23 +4,31 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+const SEARCH_ICON = `
+  <svg class="map-search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="7"/>
+    <line x1="20" y1="20" x2="16.2" y2="16.2"/>
+  </svg>
+`;
+
 /**
- * Floating Place autocomplete pill anchored to the top-left of the map canvas.
- * Debounced (300ms) Nominatim forward search; arrow keys / Enter / click jumps
- * the map via fitBounds (moveend then refreshes STAC footprints).
+ * Floating Place autocomplete pill anchored top-left over the map canvas.
+ * Collapses into a circular magnifying-glass button once an area is drawn
+ * (`setCompact(true)`), expanding on tap and re-collapsing when dismissed.
  */
 export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding }) {
   el.innerHTML = `
     <div class="map-search-box">
-      <svg class="map-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-        <path fill="currentColor" d="M8.5 3a5.5 5.5 0 0 1 4.38 8.82l3.65 3.65a.75.75 0 1 1-1.06 1.06l-3.65-3.65A5.5 5.5 0 1 1 8.5 3Zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/>
-      </svg>
+      <button type="button" id="place-toggle" class="map-search-trigger" aria-label="Jump to a place" title="Jump to a place">
+        ${SEARCH_ICON}
+      </button>
       <input id="place" type="text" placeholder="Jump to a place…" autocomplete="off" aria-label="Jump to a place" />
       <button type="button" id="place-clear" class="clear-btn" aria-label="Clear" title="Clear" hidden>×</button>
     </div>
     <ul id="place-results"></ul>
   `;
 
+  const toggleBtn = el.querySelector('#place-toggle');
   const placeInput = el.querySelector('#place');
   const placeResults = el.querySelector('#place-results');
   const placeClear = el.querySelector('#place-clear');
@@ -28,6 +36,15 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
   let placeAbort = null;
   let results = [];
   let activeIndex = -1;
+  let compactMode = false;
+  let collapsed = false;
+
+  function applyCollapsed(next) {
+    collapsed = next;
+    el.dataset.collapsed = next ? 'true' : 'false';
+    toggleBtn.setAttribute('aria-expanded', next ? 'false' : 'true');
+    if (next) closeResults();
+  }
 
   function syncClear() {
     placeClear.hidden = !placeInput.value;
@@ -46,6 +63,20 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
     closeResults();
     placeInput.focus();
   }
+
+  toggleBtn.addEventListener('click', () => {
+    if (collapsed) {
+      applyCollapsed(false);
+      placeInput.focus();
+      placeInput.select();
+    } else if (compactMode) {
+      placeInput.blur();
+      applyCollapsed(true);
+    } else {
+      placeInput.focus();
+    }
+  });
+
   placeClear.addEventListener('click', clearPlace);
 
   function renderResults() {
@@ -66,6 +97,7 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
     syncClear();
     placeInput.blur();
     closeResults();
+    if (compactMode) applyCollapsed(true);
     onPlaceChosen?.(r);
   }
 
@@ -88,6 +120,7 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
     if (e.key === 'Escape') {
       closeResults();
       placeInput.blur();
+      if (compactMode) applyCollapsed(true);
       return;
     }
     if (!results.length) return;
@@ -106,6 +139,22 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
   });
 
   document.addEventListener('pointerdown', (e) => {
-    if (!el.contains(e.target)) closeResults();
+    if (el.contains(e.target)) return;
+    closeResults();
+    if (compactMode && !collapsed) applyCollapsed(true);
   });
+
+  applyCollapsed(false);
+
+  return {
+    /** When true (e.g. a box is drawn), collapses to a magnifying-glass circle. */
+    setCompact(on) {
+      compactMode = !!on;
+      if (compactMode) {
+        if (document.activeElement !== placeInput) applyCollapsed(true);
+      } else {
+        applyCollapsed(false);
+      }
+    },
+  };
 }

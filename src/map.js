@@ -22,36 +22,6 @@ export function setBasemap(map, id) {
   map.setStyle(basemap.style);
 }
 
-/**
- * A small MapLibre control: a single button styled like the other
- * top-right control groups (NavigationControl etc). `label()`/`title()`
- * are called on add and on every `.refresh()` to reflect current state —
- * generic: `onClick` decides what actually happens on click.
- */
-export function createToggleControl({ label, title, onClick }) {
-  let container, button;
-  return {
-    onAdd() {
-      container = document.createElement('div');
-      container.className = 'maplibregl-ctrl maplibregl-ctrl-group';
-      button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'basemap-toggle-btn';
-      button.addEventListener('click', onClick);
-      container.appendChild(button);
-      this.refresh();
-      return container;
-    },
-    onRemove() {
-      container.remove();
-    },
-    refresh() {
-      button.textContent = label();
-      button.title = title();
-    },
-  };
-}
-
 // Fallback for origins the MapTiler key doesn't allow (e.g. local dev).
 const OSM_STYLE = {
   version: 8,
