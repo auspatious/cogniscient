@@ -815,6 +815,23 @@ button:disabled {
   filter: invert(1) hue-rotate(180deg) brightness(1.05);
 }
 
+#map .maplibregl-ctrl-group button.locate-ctrl-btn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--text);
+}
+
+#map .maplibregl-ctrl-group button.locate-ctrl-btn.locating svg {
+  color: var(--accent-2);
+  animation: locate-pulse 1s ease-in-out infinite;
+}
+
+@keyframes locate-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
 #map .maplibregl-ctrl-scale {
   background: rgba(25, 25, 25, 0.78);
   color: var(--text);
@@ -863,14 +880,17 @@ button:disabled {
   cursor: pointer;
   user-select: none;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, visibility 0s linear 220ms;
 }
 
 .top-tray[data-open="true"] {
   transform: translateX(-50%) translateY(0);
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, visibility 0s linear 0s;
 }
 
 .top-tray-row {
@@ -979,9 +999,13 @@ button:disabled {
     height: 84dvh;
   }
 
-  /* Tuck the sheet completely out of the way while drawing with a finger. */
-  #sidebar[data-drawing="true"] {
+  /* Tuck the sheet completely out of the way while drawing with a finger or
+     typing in the map search box (prevents riding up on the mobile keyboard). */
+  #sidebar[data-drawing="true"],
+  #sidebar[data-search-open="true"] {
     transform: translateY(100%);
+    opacity: 0;
+    visibility: hidden;
     pointer-events: none;
   }
 
@@ -1282,7 +1306,7 @@ button:disabled {
     border-radius: 50%;
   }
 
-  .maplibregl-ctrl-group button {
+  #map .maplibregl-ctrl-group button {
     width: 38px;
     height: 38px;
   }

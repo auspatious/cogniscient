@@ -224,7 +224,8 @@ behaviour should update this file in the same commit. No drift!
   (open eye when visible, slashed eye when hidden) toggles the preview
   overlay visibility without discarding the cached fetch or re-fetching; it
   stays hidden until a preview is loaded. Local UI state only, not part of
-  the URL. MapLibre's zoom, geolocate, scale, and attribution controls use
+  the URL. MapLibre's zoom, scale, and attribution controls plus a custom
+  Safari-safe locate control (`createLocateControl()` in `map.js`) use
   matching dark-glass styling so all map chrome shares one visual language.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
@@ -329,12 +330,13 @@ behaviour should update this file in the same commit. No drift!
     (region name and selected day) while transient notifications, draw
     prompts, warnings, and errors drop from the top edge. Fresh mobile
     visits open on `Where` at `half`; shared URLs with a box open collapsed
-    in `peek` so the preview is immediately visible. During touch drawing,
-    the sheet tucks away while the compact **top drop-down info tray**
-    (`top-tray.js`, styled like the bottom tray with rounded bottom
-    corners) slides down from the top edge for draw prompts (with Cancel),
-    confirmations, warnings, and errors — tapping anywhere on the tray
-    dismisses it without touching the search box.
+    in `peek` so the preview is immediately visible. During touch drawing or
+    while typing in the Place search box, the bottom sheet tucks away so it
+    never rides up on the virtual keyboard, while the compact **top
+    drop-down info tray** (`top-tray.js`, styled like the bottom tray with
+    rounded bottom corners) slides down from the top edge for draw prompts
+    (with Cancel), confirmations, warnings, and errors — tapping anywhere
+    on the tray dismisses it without touching the search box.
   - Coarse-pointer ergonomics: larger tap targets and 24 px slider thumbs
     (`touch-action: none`), `16px` inputs/selects to prevent iOS Safari
     auto-zoom, flatpickr range calendar pinned to `document.body` with

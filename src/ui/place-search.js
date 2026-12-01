@@ -16,7 +16,7 @@ const SEARCH_ICON = `
  * Collapses into a circular magnifying-glass button once an area is drawn
  * (`setCompact(true)`), expanding on tap and re-collapsing when dismissed.
  */
-export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding }) {
+export function renderPlaceSearch(el, { map, onPlaceChosen, onFocusChange, getFitBoundsPadding }) {
   el.innerHTML = `
     <div class="map-search-box">
       <button type="button" id="place-toggle" class="map-search-trigger" aria-label="Jump to a place" title="Jump to a place">
@@ -38,6 +38,22 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
   let activeIndex = -1;
   let compactMode = false;
   let collapsed = false;
+  let blurTimer = null;
+
+  function setSearchActive(active) {
+    clearTimeout(blurTimer);
+    onFocusChange?.(active);
+  }
+
+  placeInput.addEventListener('focus', () => setSearchActive(true));
+  placeInput.addEventListener('blur', () => {
+    clearTimeout(blurTimer);
+    // Brief delay lets a tap on #place-results or #place-clear complete before
+    // restoring the bottom sheet.
+    blurTimer = setTimeout(() => {
+      if (document.activeElement !== placeInput) onFocusChange?.(false);
+    }, 150);
+  });
 
   function applyCollapsed(next) {
     collapsed = next;
@@ -98,6 +114,7 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, getFitBoundsPadding 
     placeInput.blur();
     closeResults();
     if (compactMode) applyCollapsed(true);
+    setSearchActive(false);
     onPlaceChosen?.(r);
   }
 

@@ -1,7 +1,7 @@
 import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
-import { createMap, BASEMAPS, setBasemap } from './map.js';
+import { createMap, BASEMAPS, setBasemap, createLocateControl } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
@@ -118,8 +118,10 @@ function syncSheetContext() {
   mobileSheet.setContext(parts.join(' · '));
 }
 
+let searchFocused = false;
 const TRAY_NOTIFY_RE = /^(Preview ready\.|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
 onLog((cls, msg) => {
+  if (searchFocused && cls !== 'err') return;
   if (cls === 'err' || cls === 'warn' || TRAY_NOTIFY_RE.test(msg)) {
     topTray.show(msg, { tone: cls });
   }
@@ -129,9 +131,30 @@ subscribe((s) => {
   syncSheetContext();
 });
 
-window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
+map.addControl(createLocateControl({
+  getPadding: () => mobileSheet.getFitBoundsPadding(),
+  onLocate: () => {
+    if (mobileSheet.isMobile()) mobileSheet.setState('peek');
+  },
+  onError: (msg) => log.warn(msg),
+}), 'top-right');
+
+window.addEventListener('error', (e) => {
+  const msg = e?.message || '';
+  // Ignore benign mobile ResizeObserver loop notifications (triggered when the
+  // virtual keyboard resizes the viewport) and opaque cross-origin "Script error."
+  // with no error object or filename.
+  if (msg.startsWith('ResizeObserver loop')) return;
+  if (msg === 'Script error.' && !e.error && !e.filename) {
+    console.warn('Ignored opaque cross-origin Script error.');
+    return;
+  }
+  log.err(`Unexpected error: ${msg || 'Unknown error'}`);
+});
 window.addEventListener('unhandledrejection', (e) => {
-  log.err(`Unexpected error: ${e.reason?.message ?? e.reason}`);
+  const reason = e?.reason;
+  if (reason?.name === 'AbortError') return;
+  log.err(`Unexpected error: ${reason?.message ?? reason}`);
 });
 
 function useCurrentView() {
@@ -153,6 +176,11 @@ function useCurrentView() {
 const placeSearch = renderPlaceSearch(document.getElementById('map-search'), {
   map,
   getFitBoundsPadding: () => mobileSheet.getFitBoundsPadding(),
+  onFocusChange: (focused) => {
+    searchFocused = focused;
+    mobileSheet.setSearchOpen(focused);
+    if (focused) topTray.dismiss();
+  },
   onPlaceChosen: () => {
     if (mobileSheet.isMobile()) mobileSheet.setState('peek');
   },
@@ -219,7 +247,8 @@ async function runSearch(debounce = false) {
   const b = map.getBounds();
   const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   searchAbort?.abort();
-  searchAbort = new AbortController();
+  const controller = new AbortController();
+  searchAbort = controller;
   try {
     // Always fetch all scenes for the viewport + date range; Max clouds
     // filters client-side instantaneously without re-querying STAC.
@@ -228,15 +257,19 @@ async function runSearch(debounce = false) {
       dateFrom: state.dateFrom,
       dateTo: state.dateTo,
       collection: state.collection,
-      signal: searchAbort.signal,
+      signal: controller.signal,
     });
+    if (controller.signal.aborted) return;
     const items = filterItemsByCloud(allItems, state.cloudCoverMax);
     const itemsByDay = groupByDay(items, state.drawnBbox);
     set({ allItems, items, itemsByDay });
     syncFootprints();
     log.ok(`Search: ${items.length} item(s), ${itemsByDay.length} day(s).`);
   } catch (err) {
-    if (err.name !== 'AbortError') log.err(`Search: ${err.message}`);
+    // iOS Safari may reject aborted fetches with TypeError ("cancelled" /
+    // "Load failed") rather than AbortError — check signal.aborted first.
+    if (controller.signal.aborted || err?.name === 'AbortError') return;
+    log.err(`Search: ${err.message}`);
   }
 }
 
