@@ -225,8 +225,10 @@ behaviour should update this file in the same commit. No drift!
   overlay visibility without discarding the cached fetch or re-fetching; it
   stays hidden until a preview is loaded. Local UI state only, not part of
   the URL. MapLibre's zoom, scale, and attribution controls plus a custom
-  Safari-safe locate control (`createLocateControl()` in `map.js`) use
-  matching dark-glass styling so all map chrome shares one visual language.
+  Safari-safe locate toggle (`createLocateControl()` in `map.js` — first
+  click locates and shows a user-location dot; second click cancels or
+  turns it off and removes the dot) use matching dark-glass styling so all
+  map chrome shares one visual language.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in
