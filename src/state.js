@@ -21,7 +21,7 @@ export function defaultDateRange() {
 // worth putting in a shareable URL. dateFrom/dateTo aren't here since
 // there's no fixed default to diff against — see defaultDateRange() above.
 export const DEFAULT_STATE = {
-  cloudCoverMax: 80,
+  cloudCoverMax: 100,
 
   // Which map.js BASEMAPS entry is showing.
   basemap: 'map',
@@ -67,7 +67,8 @@ export const state = {
   minSearchZoom: 8,
   nativeGSD: DEFAULT_NATIVE_GSD,
 
-  // STAC results
+  // STAC results (allItems = full unfiltered search; items = cloud-filtered)
+  allItems: [],
   items: [],
   itemsByDay: [],
 

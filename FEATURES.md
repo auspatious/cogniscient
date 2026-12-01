@@ -7,16 +7,19 @@ behaviour should update this file in the same commit. No drift!
 
 1. **Search**: query the Earth Search STAC API
    (https://earth-search.aws.element84.com/v1, collection sentinel-2-l2a)
-   for the current map view, with a date range (default: last 30 days) and
-   a max cloud cover filter (default: 80%). Searching requires a minimum
-   zoom level (8) to avoid huge result sets.
-   - **Jump to a place**: a debounced (300ms) autocomplete box above the
-     date range, forward-geocoding via Nominatim's `/search` endpoint
-     (`searchPlaces()` in `geocode.js` — same silent-failure contract as
-     the existing reverse-geocode used for download filenames). Up/down
-     cycles results, enter or click picks one and `fitBounds`es the map to
-     it; the map's existing `moveend` handler re-triggers the STAC search.
-     Results float over the rest of the panel rather than pushing it down.
+   for the current map view and date range (default: last 30 days). Searching
+   requires a minimum zoom level (8) to avoid huge result sets, and fetches
+   all scenes regardless of cloud cover so the **Max clouds** slider
+   (default: 100%) filters results client-side instantaneously via
+   `filterItemsByCloud()` (`stac.js`) with zero network requests.
+   - **Jump to a place**: a sleek floating autocomplete pill anchored at
+     the top-left of the map canvas (`place-search.js`), debounced (300ms)
+     via Nominatim's `/search` endpoint (`searchPlaces()` in `geocode.js` —
+     same silent-failure contract as reverse-geocoding for download
+     filenames). Up/down cycles results, Enter or click picks one and
+     `fitBounds`es the map to it; the map's existing `moveend` handler
+     re-triggers the STAC search. Hides automatically while draw mode is
+     active so it never collides with the draw banner.
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
    Escape or the floating Cancel banner aborts without clearing an existing
@@ -281,17 +284,18 @@ behaviour should update this file in the same commit. No drift!
 
 ## UI
 
-- Five consistent, single-verb workflow sections in the same order on both
-  desktop and mobile: **Find**, **Draw**, **Pick**, **Visualise**, **Share**
-  (with a collapsible **Activity log** utility panel underneath — open by
-  default on desktop, collapsed inside Share on mobile and reachable with
-  one tap on the peek status bar). No sidebar preview image (map overlay
-  only).
-  - **Find**: Place autocomplete, Dates range picker, Max clouds slider.
-  - **Draw**: Draw box / Redraw, Use view, Clear, area/native-max summary,
+- A floating **Jump to a place** search pill sits at the top-left of the
+  map canvas, paired with four consistent sections in the same order on
+  both desktop and mobile: **Where**, **When**, **Look**, **Share** (plus a
+  collapsible **Activity log** utility panel underneath — open by default
+  on desktop, collapsed inside Share on mobile and reachable with one tap
+  on the peek status bar). No sidebar preview image (map overlay only).
+  - **Where**: Draw box / Redraw, Use view, Clear, area/native-max summary,
     and Resolution slider with fetch estimate badge.
-  - **Pick**: acquisition days list with scene inspector and optional Redraw.
-  - **Visualise**: combines band/index selection and display stretch in one
+  - **When**: compact Dates range picker + instant client-side Max clouds
+    slider (default 100%) directly above the live acquisition days list
+    with per-scene inspector and optional Redraw.
+  - **Look**: combines band/index selection and display stretch in one
     panel (Reset in the panel header, Preset dropdown, band pickers, Colour
     map, then Min/Max/Gamma sliders — URL params stay `vmin`/`vmax`/`gamma`).
   - **Share**: two non-repeating subsections — **Link** (Copy link / native
@@ -299,7 +303,7 @@ behaviour should update this file in the same commit. No drift!
     STAC Metadata).
 - Panels use a paint-key render guard so progress updates never rebuild
   DOM mid-interaction (sliders, dropdowns). Fetch progress renders inside
-  the loading day's own row in the Pick list (a thin bar under that day's
+  the loading day's own row in the When list (a thin bar under that day's
   subtitle), not as a separate block above the list — that used to bump
   every row up/down each time a fetch started or finished.
 - Auspatious brand theme: Space Grotesk headings (uppercase, wide
@@ -311,15 +315,15 @@ behaviour should update this file in the same commit. No drift!
   - Full-screen map (`100dvh`, `viewport-fit=cover`, safe-area-inset aware)
     stays fixed behind a 3-state draggable/tappable bottom sheet (`peek` /
     `half` / `full`) so the WebGL canvas never resizes when moving the sheet.
-  - 5-tab proportional flex bar (`Find`, `Draw`, `Pick` with available-day
-    count badge, `Visualise`, `Share`) matching the desktop headings
-    1-to-1; redundant panel `<h2>` titles hide on mobile so only useful
-    badges/actions (`ready`, day count, `Reset`) appear. A 1-line status
-    mirror in the peek header surfaces `log` updates even while collapsed
-    and taps straight into the Activity log. When opening a shared URL with
-    a box on mobile, the sheet starts collapsed in `peek` so the preview is
-    immediately visible; during touch drawing, the sheet tucks away and a
-    floating banner shows a Cancel button.
+  - 4-tab bar (`Where`, `When` with live day-count badge, `Look`, `Share`)
+    matching the desktop headings 1-to-1; redundant panel `<h2>` titles
+    hide on mobile so only useful badges/actions (`ready`, day count,
+    `Reset`) appear. A 1-line status mirror in the peek header surfaces
+    `log` updates even while collapsed and taps straight into the Activity
+    log. Fresh mobile visits open on `Where` at `half`; shared URLs with a
+    box open collapsed in `peek` so the preview is immediately visible.
+    During touch drawing, the sheet tucks away and the floating search pill
+    yields to the floating Cancel banner.
   - Coarse-pointer ergonomics: larger tap targets and 24 px slider thumbs
     (`touch-action: none`), `16px` inputs/selects to prevent iOS Safari
     auto-zoom, flatpickr range calendar pinned to `document.body` with

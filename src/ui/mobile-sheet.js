@@ -1,12 +1,12 @@
 /**
- * Responsive 3-state bottom sheet + 5-tab bar (Find / Draw / Pick / Visualise /
- * Share) for narrow viewports (<= 768px). Complete no-op on desktop (> 768px),
- * where #sidebar stays a 360px column.
+ * Responsive 3-state bottom sheet + 4-tab bar (Where / When / Look / Share)
+ * for narrow viewports (<= 768px). Complete no-op on desktop (> 768px), where
+ * #sidebar stays a 360px column.
  *
  * Snap states (reflected in #sidebar[data-sheet]):
  *   - 'peek' : collapsed bottom bar showing handle, 1-line status, and tabs
  *   - 'half' : ~48% viewport height so the live map stays visible above
- *   - 'full' : ~84% viewport height for browsing long lists or search results
+ *   - 'full' : ~84% viewport height for browsing long lists
  */
 
 const MOBILE_QUERY = '(max-width: 768px)';
@@ -22,11 +22,12 @@ export function createMobileSheet({
   statusEl = document.getElementById('sheet-status'),
   scrollEl = document.getElementById('sidebar-scroll'),
   tabsEl = document.getElementById('mobile-tabs'),
-  pickCountEl = document.getElementById('pick-tab-count'),
+  whenCountEl = document.getElementById('when-tab-count'),
+  mapSearchEl = document.getElementById('map-search'),
   drawBanner = document.getElementById('draw-banner'),
   drawBannerText = document.getElementById('draw-banner-text'),
   initialState = 'half',
-  initialTab = 'find',
+  initialTab = 'where',
 } = {}) {
   const mq = typeof window !== 'undefined' && window.matchMedia
     ? window.matchMedia(MOBILE_QUERY)
@@ -81,11 +82,11 @@ export function createMobileSheet({
     statusEl.className = `sheet-status ${cls}`;
   }
 
-  function setPickCount(count) {
-    if (!pickCountEl) return;
+  function setWhenCount(count) {
+    if (!whenCountEl) return;
     const n = Number(count) || 0;
-    pickCountEl.hidden = n <= 0;
-    pickCountEl.textContent = n > 0 ? String(n) : '';
+    whenCountEl.hidden = n <= 0;
+    whenCountEl.textContent = n > 0 ? String(n) : '';
   }
 
   function openLog() {
@@ -100,6 +101,7 @@ export function createMobileSheet({
 
   function setDrawing(drawing) {
     if (sidebar) sidebar.dataset.drawing = drawing ? 'true' : 'false';
+    if (mapSearchEl) mapSearchEl.hidden = !!drawing;
     if (drawBanner) {
       drawBanner.hidden = !drawing;
       if (drawing && drawBannerText) {
@@ -154,7 +156,7 @@ export function createMobileSheet({
 
     handle.addEventListener('pointermove', (e) => {
       if (pointerId === null || e.pointerId !== pointerId) return;
-      const dy = startY - e.clientY; // positive = dragging up
+      const dy = startY - e.clientY;
       if (!dragged && Math.abs(dy) < DRAG_THRESHOLD_PX) return;
       if (!dragged) {
         dragged = true;
@@ -220,13 +222,12 @@ export function createMobileSheet({
     setState,
     setTab,
     setStatus,
-    setPickCount,
+    setWhenCount,
     openLog,
     setDrawing,
     /**
      * Pixel height occluded at the bottom of the map when computing "Use view".
-     * If the sheet is currently 'full', collapses it to 'half' first so the
-     * selected box lands comfortably in the upper half of the screen.
+     * Accounts for the floating search pill at top on mobile too.
      */
     getBottomInsetForView() {
       if (!isMobile()) return 0;
@@ -236,9 +237,12 @@ export function createMobileSheet({
       }
       return Math.round(sidebar?.getBoundingClientRect().height || 0);
     },
+    getTopInsetForView() {
+      return isMobile() ? 52 : 0;
+    },
     getFitBoundsPadding() {
       if (!isMobile()) return 40;
-      return { top: 48, right: 32, bottom: peekHeight() + 24, left: 32 };
+      return { top: 64, right: 32, bottom: peekHeight() + 24, left: 32 };
     },
   };
 }

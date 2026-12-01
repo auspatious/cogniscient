@@ -9,6 +9,18 @@
 
 const SEARCH_URL = 'https://earth-search.aws.element84.com/v1/search';
 
+/**
+ * Filters STAC items client-side by `eo:cloud_cover <= maxCloud`.
+ * Items without a numeric `eo:cloud_cover` property are kept.
+ */
+export function filterItemsByCloud(items, maxCloud = 100) {
+  if (!Array.isArray(items) || maxCloud >= 100) return items ?? [];
+  return items.filter((item) => {
+    const cc = item.properties?.['eo:cloud_cover'];
+    return typeof cc !== 'number' || cc <= maxCloud;
+  });
+}
+
 export async function searchItems({
   bbox,
   dateFrom,
@@ -23,11 +35,11 @@ export async function searchItems({
     bbox,
     datetime: `${dateFrom}T00:00:00Z/${dateTo}T23:59:59Z`,
     limit,
-    'query': {
-      'eo:cloud_cover': { lte: cloudCoverMax },
-    },
     sortby: [{ field: 'properties.datetime', direction: 'desc' }],
   };
+  if (typeof cloudCoverMax === 'number' && cloudCoverMax < 100) {
+    body.query = { 'eo:cloud_cover': { lte: cloudCoverMax } };
+  }
 
   const res = await fetch(SEARCH_URL, {
     method: 'POST',
