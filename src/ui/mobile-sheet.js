@@ -23,7 +23,7 @@ export function createMobileSheet({
   scrollEl = document.getElementById('sidebar-scroll'),
   tabsEl = document.getElementById('mobile-tabs'),
   whenCountEl = document.getElementById('when-tab-count'),
-  mapSearchEl = document.getElementById('map-search'),
+  mapTopLeftEl = document.getElementById('map-top-left'),
   drawBanner = document.getElementById('draw-banner'),
   drawBannerText = document.getElementById('draw-banner-text'),
   initialState = 'half',
@@ -101,7 +101,7 @@ export function createMobileSheet({
 
   function setDrawing(drawing) {
     if (sidebar) sidebar.dataset.drawing = drawing ? 'true' : 'false';
-    if (mapSearchEl) mapSearchEl.hidden = !!drawing;
+    if (mapTopLeftEl) mapTopLeftEl.hidden = !!drawing;
     if (drawBanner) {
       drawBanner.hidden = !drawing;
       if (drawing && drawBannerText) {

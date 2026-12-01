@@ -1,7 +1,7 @@
 import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
-import { createMap, BASEMAPS, setBasemap, createToggleControl } from './map.js';
+import { createMap, BASEMAPS, setBasemap } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
@@ -45,10 +45,14 @@ if (import.meta.env.DEV) {
   window.__set__ = set;
 }
 
-// Toggle button next to the zoom controls, cycling to the *other* basemap.
-// Shows the TARGET basemap (SAT when viewing Map, MAP when viewing Satellite)
-// — click only updates state; setBasemap() itself happens in the subscribe
-// below, so a URL-restored basemap and a click go through the same path.
+// Circular top-left map icon toggles (underneath the floating Place search).
+// Basemap button shows the TARGET basemap (globe/Earth → switch to Satellite,
+// folded map → switch to Map); preview button shows open/slashed eye.
+const GLYPH_EARTH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18"/></svg>`;
+const GLYPH_MAP = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`;
+const GLYPH_EYE_OPEN = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const GLYPH_EYE_CLOSED = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 5.2A10.4 10.4 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.1 3.9"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="M6.6 6.6A17.8 17.8 0 0 0 2 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.2-.9"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
+
 function currentBasemap() {
   return BASEMAPS.find((b) => b.id === state.basemap) ?? BASEMAPS[0];
 }
@@ -56,34 +60,44 @@ function nextBasemap() {
   const idx = BASEMAPS.findIndex((b) => b.id === state.basemap);
   return BASEMAPS[(idx + 1) % BASEMAPS.length];
 }
-const basemapControl = createToggleControl({
-  label: () => nextBasemap().short,
-  title: () => `${currentBasemap().label} — click to switch to ${nextBasemap().label}`,
-  onClick: () => set({ basemap: nextBasemap().id }),
-});
-map.addControl(basemapControl, 'top-right');
+const basemapBtn = document.getElementById('basemap-btn');
+function refreshBasemapBtn() {
+  if (!basemapBtn) return;
+  const target = nextBasemap();
+  const tip = `${currentBasemap().label} — switch to ${target.label}`;
+  basemapBtn.innerHTML = target.id === 'satellite' ? GLYPH_EARTH : GLYPH_MAP;
+  basemapBtn.title = tip;
+  basemapBtn.setAttribute('aria-label', tip);
+}
+basemapBtn?.addEventListener('click', () => set({ basemap: nextBasemap().id }));
+refreshBasemapBtn();
 
 let lastBasemap = state.basemap;
 subscribe(() => {
   if (state.basemap === lastBasemap) return;
   lastBasemap = state.basemap;
   setBasemap(map, state.basemap);
-  basemapControl.refresh();
+  refreshBasemapBtn();
 });
 
 // Toggle button for hiding/showing the preview overlay without discarding the
 // cached fetch. Local UI state only, not shareable via URL.
 let previewVisible = true;
-const previewControl = createToggleControl({
-  label: () => (previewVisible ? 'HIDE' : 'SHOW'),
-  title: () => (previewVisible ? 'Preview visible — click to hide' : 'Preview hidden — click to show'),
-  onClick: () => {
-    previewVisible = !previewVisible;
-    previewLayer.setVisible(previewVisible);
-    previewControl.refresh();
-  },
+const previewBtn = document.getElementById('preview-btn');
+function refreshPreviewBtn() {
+  if (!previewBtn) return;
+  const tip = previewVisible ? 'Preview visible — click to hide' : 'Preview hidden — click to show';
+  previewBtn.innerHTML = previewVisible ? GLYPH_EYE_OPEN : GLYPH_EYE_CLOSED;
+  previewBtn.title = tip;
+  previewBtn.setAttribute('aria-label', tip);
+  previewBtn.setAttribute('aria-pressed', previewVisible ? 'true' : 'false');
+}
+previewBtn?.addEventListener('click', () => {
+  previewVisible = !previewVisible;
+  previewLayer.setVisible(previewVisible);
+  refreshPreviewBtn();
 });
-map.addControl(previewControl, 'top-right');
+refreshPreviewBtn();
 
 renderStatusPanel(document.getElementById('panel-status'));
 
@@ -117,13 +131,14 @@ function useCurrentView() {
   onDrawnBbox({ bbox });
 }
 
-renderPlaceSearch(document.getElementById('map-search'), {
+const placeSearch = renderPlaceSearch(document.getElementById('map-search'), {
   map,
   getFitBoundsPadding: () => mobileSheet.getFitBoundsPadding(),
   onPlaceChosen: () => {
     if (mobileSheet.isMobile()) mobileSheet.setState('peek');
   },
 });
+subscribe((s) => placeSearch.setCompact(!!s.drawnBbox));
 renderAreaPanel(document.getElementById('panel-where'), {
   onDraw: () => {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
