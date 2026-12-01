@@ -42,8 +42,8 @@ export function renderItemsPanel(el, { onSelect, onRedraw, isRedrawAvailable, ma
     let body;
     if (groups.length === 0) {
       body = bbox
-        ? `<p class="hint">No Sentinel-2 acquisitions match this box. Widen the dates or raise cloud cover.</p>`
-        : `<p class="hint">Zoom into an area to see available days.</p>`;
+        ? `<p class="hint">No scenes match this box. Widen dates or raise max clouds.</p>`
+        : `<p class="hint">Zoom in to see available dates.</p>`;
     } else {
       body = `<ul id="items-list">${groups
         .map((g) => {
@@ -104,13 +104,13 @@ export function renderItemsPanel(el, { onSelect, onRedraw, isRedrawAvailable, ma
     const badge = groups.length === 0
       ? 'no days'
       : bbox
-        ? `${groups.length} day(s) in box`
-        : `${groups.length} day(s) in view`;
+        ? `${groups.length} ${groups.length === 1 ? 'day' : 'days'} in box`
+        : `${groups.length} ${groups.length === 1 ? 'day' : 'days'} in view`;
 
     // Re-rendering swaps in a fresh #items-list, which would otherwise reset
     // scroll to the top every time a dropdown is toggled — preserve it.
     const scrollTop = el.querySelector('#items-list')?.scrollTop ?? 0;
-    el.innerHTML = `<h2>Days <span class="badge">${badge}</span></h2>${body}`;
+    el.innerHTML = `<div class="panel-head has-meta"><h2>Pick</h2><span class="badge">${badge}</span></div>${body}`;
     const newList = el.querySelector('#items-list');
     if (newList) newList.scrollTop = scrollTop;
 

@@ -1,6 +1,7 @@
 /**
- * Responsive 3-state bottom sheet + 4-tab bar for narrow viewports (<= 768px).
- * Complete no-op on desktop (> 768px), where #sidebar stays a 360px column.
+ * Responsive 3-state bottom sheet + 5-tab bar (Find / Draw / Pick / Visualise /
+ * Share) for narrow viewports (<= 768px). Complete no-op on desktop (> 768px),
+ * where #sidebar stays a 360px column.
  *
  * Snap states (reflected in #sidebar[data-sheet]):
  *   - 'peek' : collapsed bottom bar showing handle, 1-line status, and tabs
@@ -21,10 +22,11 @@ export function createMobileSheet({
   statusEl = document.getElementById('sheet-status'),
   scrollEl = document.getElementById('sidebar-scroll'),
   tabsEl = document.getElementById('mobile-tabs'),
+  pickCountEl = document.getElementById('pick-tab-count'),
   drawBanner = document.getElementById('draw-banner'),
   drawBannerText = document.getElementById('draw-banner-text'),
   initialState = 'half',
-  initialTab = 'search',
+  initialTab = 'find',
 } = {}) {
   const mq = typeof window !== 'undefined' && window.matchMedia
     ? window.matchMedia(MOBILE_QUERY)
@@ -38,7 +40,7 @@ export function createMobileSheet({
   }
 
   function peekHeight() {
-    const h = chrome?.getBoundingClientRect().height || 84;
+    const h = chrome?.getBoundingClientRect().height || 88;
     return Math.max(76, Math.round(h));
   }
 
@@ -77,6 +79,23 @@ export function createMobileSheet({
     if (!statusEl) return;
     statusEl.textContent = msg;
     statusEl.className = `sheet-status ${cls}`;
+  }
+
+  function setPickCount(count) {
+    if (!pickCountEl) return;
+    const n = Number(count) || 0;
+    pickCountEl.hidden = n <= 0;
+    pickCountEl.textContent = n > 0 ? String(n) : '';
+  }
+
+  function openLog() {
+    setTab('share');
+    if (sheetState === 'peek') setState('half');
+    const details = document.getElementById('status-details');
+    if (details) {
+      details.open = true;
+      details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   function setDrawing(drawing) {
@@ -119,6 +138,7 @@ export function createMobileSheet({
     let startH = 0;
     let lastDy = 0;
     let dragged = false;
+    let startedOnStatus = false;
 
     handle.addEventListener('pointerdown', (e) => {
       if (!isMobile()) return;
@@ -128,6 +148,7 @@ export function createMobileSheet({
       startH = sidebar.getBoundingClientRect().height;
       lastDy = 0;
       dragged = false;
+      startedOnStatus = !!e.target.closest('#sheet-status');
       handle.setPointerCapture?.(pointerId);
     });
 
@@ -152,7 +173,8 @@ export function createMobileSheet({
       pointerId = null;
 
       if (!dragged) {
-        toggleCollapsed();
+        if (startedOnStatus) openLog();
+        else toggleCollapsed();
         return;
       }
 
@@ -166,7 +188,6 @@ export function createMobileSheet({
         ['half', vh * SNAP_RATIOS.half],
         ['full', vh * SNAP_RATIOS.full],
       ];
-      // Small bias in the direction of movement makes quick flicks feel crisp.
       const biased = finalH + (lastDy > 10 ? DIRECTION_BIAS_PX : lastDy < -10 ? -DIRECTION_BIAS_PX : 0);
       let best = targets[0][0];
       let bestDist = Infinity;
@@ -199,6 +220,8 @@ export function createMobileSheet({
     setState,
     setTab,
     setStatus,
+    setPickCount,
+    openLog,
     setDrawing,
     /**
      * Pixel height occluded at the bottom of the map when computing "Use view".

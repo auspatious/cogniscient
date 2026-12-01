@@ -29,12 +29,12 @@ function paint(el, onDraw, onUseView, onClear) {
     if (lastPaintKey === 'empty') return;
     lastPaintKey = 'empty';
     el.innerHTML = `
-      <h2>Area</h2>
+      <div class="panel-head"><h2>Draw</h2></div>
       <div class="row">
-        <button id="draw-btn">Draw rectangle</button>
+        <button id="draw-btn">Draw box</button>
         <button id="use-view-btn" class="secondary" title="Select ~70% of the visible map area">Use view</button>
       </div>
-      <p class="hint">Drag on the map to draw a box, or tap Use view to capture what's on screen.</p>
+      <p class="hint">Drag on the map, or capture what's on screen.</p>
     `;
     el.querySelector('#draw-btn').addEventListener('click', onDraw);
     el.querySelector('#use-view-btn').addEventListener('click', onUseView);
@@ -67,15 +67,18 @@ function paint(el, onDraw, onUseView, onClear) {
   lastPaintKey = paintKey;
 
   el.innerHTML = `
-    <h2>Area <span class="badge">${overLimit ? 'too large' : 'ready'}</span></h2>
+    <div class="panel-head has-meta">
+      <h2>Draw</h2>
+      <span class="badge ${overLimit ? 'danger' : 'ok'}">${overLimit ? 'too large' : 'ready'}</span>
+    </div>
     <div class="row">
       <button id="draw-btn">Redraw</button>
       <button id="use-view-btn" class="secondary" title="Select ~70% of the visible map area">Use view</button>
       <button id="clear-btn" class="secondary">Clear</button>
     </div>
-    <p class="hint">${state.drawnAreaKm2.toFixed(1)} km² · box native max <b>${nativeMax} px</b> at ${state.nativeGSD} m/px.</p>
+    <p class="hint">${state.drawnAreaKm2.toFixed(1)} km² · native max <b>${nativeMax} px</b> (${state.nativeGSD} m/px)</p>
     <div class="field">
-      <label>Output size <span id="tw-val">${sizeLabel(sizeNow)}</span></label>
+      <label>Resolution <span id="tw-val">${sizeLabel(sizeNow)}</span></label>
       <input id="tw" type="range" min="${sliderMin}" max="${sliderMax}" step="${STEP}" value="${currentWidth}" ${collapsed ? 'disabled title="Already at native resolution — nothing smaller to choose from"' : ''} />
     </div>
     <div id="tw-badge"><span class="badge ${tierClass(estNow.tier)}">fetches ~${estNow.megabytes.toFixed(0)} MB · ${tierLabel(estNow.tier)}</span></div>

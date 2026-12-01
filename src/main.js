@@ -14,7 +14,6 @@ import { renderSearchPanel } from './ui/search-panel.js';
 import { renderAreaPanel } from './ui/area-panel.js';
 import { renderItemsPanel } from './ui/items-panel.js';
 import { renderVisualisePanel } from './ui/visualise-panel.js';
-import { renderExportPanel } from './ui/export-panel.js';
 import { renderSharePanel } from './ui/share-panel.js';
 import { renderStatusPanel } from './ui/status-panel.js';
 import { createMobileSheet } from './ui/mobile-sheet.js';
@@ -92,9 +91,10 @@ renderStatusPanel(document.getElementById('panel-status'));
 // shared link with a box on mobile, start collapsed so the preview is visible.
 const mobileSheet = createMobileSheet({
   initialState: urlState.bbox ? 'peek' : 'half',
-  initialTab: urlState.bbox ? 'area' : 'search',
+  initialTab: urlState.bbox ? 'pick' : 'find',
 });
 onLog((cls, msg) => mobileSheet.setStatus(cls, msg));
+subscribe((s) => mobileSheet.setPickCount(s.itemsByDay.length));
 
 window.addEventListener('error', (e) => log.err(`Unexpected error: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => {
@@ -115,7 +115,7 @@ function useCurrentView() {
   onDrawnBbox({ bbox });
 }
 
-renderSearchPanel(document.getElementById('panel-search'), {
+renderSearchPanel(document.getElementById('panel-find'), {
   onChange: runSearch,
   map,
   getFitBoundsPadding: () => mobileSheet.getFitBoundsPadding(),
@@ -123,7 +123,7 @@ renderSearchPanel(document.getElementById('panel-search'), {
     if (mobileSheet.isMobile()) mobileSheet.setState('peek');
   },
 });
-renderAreaPanel(document.getElementById('panel-area'), {
+renderAreaPanel(document.getElementById('panel-draw'), {
   onDraw: () => {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     log.info(coarse ? 'Drag with one finger on the map to draw.' : 'Click-drag on the map to draw.');
@@ -132,15 +132,14 @@ renderAreaPanel(document.getElementById('panel-area'), {
   onUseView: useCurrentView,
   onClear: () => { draw.clear(); log.info('Cleared box.'); },
 });
-renderItemsPanel(document.getElementById('panel-items'), {
+renderItemsPanel(document.getElementById('panel-pick'), {
   onSelect: selectDay,
   onRedraw: startFetch,
   isRedrawAvailable,
   map,
 });
 renderVisualisePanel(document.getElementById('panel-visualise'));
-renderExportPanel(document.getElementById('panel-export'), { onDownload: download, onDownloadStac: downloadStac });
-renderSharePanel(document.getElementById('panel-share'));
+renderSharePanel(document.getElementById('panel-share'), { onDownload: download, onDownloadStac: downloadStac });
 
 document.getElementById('draw-cancel')?.addEventListener('click', () => {
   draw.cancel();
@@ -158,7 +157,7 @@ map.on('style.load', () => {
 
 map.on('load', () => {
   mapReady = true;
-  log.ok('Ready. Draw a box, pick a day, tweak the look, download.');
+  log.ok('Ready. Find a place, draw a box, pick a day, visualise, share.');
   if (urlState.bbox) {
     draw.setBbox(urlState.bbox);
     onDrawnBbox({ bbox: urlState.bbox, fromRestore: true });
@@ -243,7 +242,7 @@ function onDrawnBbox({ bbox, fromRestore = false }) {
   else log.info(`Box: ${areaKm2.toFixed(1)} km²`);
   placeName(bbox).then((place) => { if (place) log.info(`Region: ${place}`); });
   if (!fromRestore && mobileSheet.isMobile()) {
-    mobileSheet.setTab('area');
+    mobileSheet.setTab('draw');
     mobileSheet.setState('half');
   }
   if (stillValid) startFetch();
@@ -260,7 +259,7 @@ function selectDay(day) {
   syncFootprints();
   invalidatePreview();
   if (!state.drawnBbox) {
-    log.info(`Selected ${day}. Draw a rectangle to load a preview.`);
+    log.info(`Selected ${day}. Draw a box to load a preview.`);
     return;
   }
   if (mobileSheet.isMobile() && mobileSheet.getState() === 'full') {

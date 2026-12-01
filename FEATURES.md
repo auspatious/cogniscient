@@ -281,14 +281,25 @@ behaviour should update this file in the same commit. No drift!
 
 ## UI
 
-- Sidebar panels in order: Search, Area, Days, Visualise, Export, Status.
-  No sidebar preview image (map overlay only). Visualise combines band/index
-  selection and the Look sliders in one panel (preset dropdown, band
-  pickers, colour map, then vmin/vmax/gamma) since they're one coherent
-  "how the pixels are computed and shown" concern.
+- Five consistent, single-verb workflow sections in the same order on both
+  desktop and mobile: **Find**, **Draw**, **Pick**, **Visualise**, **Share**
+  (with a collapsible **Activity log** utility panel underneath — open by
+  default on desktop, collapsed inside Share on mobile and reachable with
+  one tap on the peek status bar). No sidebar preview image (map overlay
+  only).
+  - **Find**: Place autocomplete, Dates range picker, Max clouds slider.
+  - **Draw**: Draw box / Redraw, Use view, Clear, area/native-max summary,
+    and Resolution slider with fetch estimate badge.
+  - **Pick**: acquisition days list with scene inspector and optional Redraw.
+  - **Visualise**: combines band/index selection and display stretch in one
+    panel (Reset in the panel header, Preset dropdown, band pickers, Colour
+    map, then Min/Max/Gamma sliders — URL params stay `vmin`/`vmax`/`gamma`).
+  - **Share**: two non-repeating subsections — **Link** (Copy link / native
+    Share link) and **Export** (PNG/JPG/COG format picker, Download, and
+    STAC Metadata).
 - Panels use a paint-key render guard so progress updates never rebuild
   DOM mid-interaction (sliders, dropdowns). Fetch progress renders inside
-  the loading day's own row in the Days list (a thin bar under that day's
+  the loading day's own row in the Pick list (a thin bar under that day's
   subtitle), not as a separate block above the list — that used to bump
   every row up/down each time a fetch started or finished.
 - Auspatious brand theme: Space Grotesk headings (uppercase, wide
@@ -300,13 +311,15 @@ behaviour should update this file in the same commit. No drift!
   - Full-screen map (`100dvh`, `viewport-fit=cover`, safe-area-inset aware)
     stays fixed behind a 3-state draggable/tappable bottom sheet (`peek` /
     `half` / `full`) so the WebGL canvas never resizes when moving the sheet.
-  - 4-tab bar (`Search`, `Area & Days`, `Look`, `Save`) keeps the map live
-    above the sheet while picking days or dragging `Look` sliders; a 1-line
-    status mirror in the peek header surfaces `log` updates even while
-    collapsed. When opening a shared URL with a box on mobile, the sheet
-    starts collapsed in `peek` so the preview is immediately visible; during
-    touch drawing, the sheet tucks away and a floating banner shows a Cancel
-    button.
+  - 5-tab proportional flex bar (`Find`, `Draw`, `Pick` with available-day
+    count badge, `Visualise`, `Share`) matching the desktop headings
+    1-to-1; redundant panel `<h2>` titles hide on mobile so only useful
+    badges/actions (`ready`, day count, `Reset`) appear. A 1-line status
+    mirror in the peek header surfaces `log` updates even while collapsed
+    and taps straight into the Activity log. When opening a shared URL with
+    a box on mobile, the sheet starts collapsed in `peek` so the preview is
+    immediately visible; during touch drawing, the sheet tucks away and a
+    floating banner shows a Cancel button.
   - Coarse-pointer ergonomics: larger tap targets and 24 px slider thumbs
     (`touch-action: none`), `16px` inputs/selects to prevent iOS Safari
     auto-zoom, flatpickr range calendar pinned to `document.body` with

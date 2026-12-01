@@ -18,21 +18,22 @@
   </head>
   <body>
     <div id="app">
-      <aside id="sidebar" aria-label="Controls" data-sheet="half" data-tab="search">
+      <aside id="sidebar" aria-label="Controls" data-sheet="half" data-tab="find">
         <div id="sheet-chrome" class="mobile-only">
           <div id="sheet-handle" role="button" tabindex="0" aria-label="Drag or tap to resize controls">
             <div class="sheet-pill" aria-hidden="true"></div>
             <div class="sheet-bar">
               <span class="sheet-title">Cogniscient</span>
-              <span id="sheet-status" class="sheet-status">Ready</span>
+              <span id="sheet-status" class="sheet-status" title="Tap to open activity log">Ready</span>
               <button type="button" id="sheet-toggle" class="sheet-toggle" aria-label="Collapse controls">▾</button>
             </div>
           </div>
           <nav id="mobile-tabs" aria-label="Sections" role="tablist">
-            <button type="button" role="tab" data-tab-btn="search" aria-selected="true">Search</button>
-            <button type="button" role="tab" data-tab-btn="area" aria-selected="false">Area &amp; Days</button>
-            <button type="button" role="tab" data-tab-btn="look" aria-selected="false">Look</button>
-            <button type="button" role="tab" data-tab-btn="save" aria-selected="false">Save</button>
+            <button type="button" role="tab" data-tab-btn="find" aria-selected="true">Find</button>
+            <button type="button" role="tab" data-tab-btn="draw" aria-selected="false">Draw</button>
+            <button type="button" role="tab" data-tab-btn="pick" aria-selected="false">Pick<span id="pick-tab-count" class="tab-count" hidden></span></button>
+            <button type="button" role="tab" data-tab-btn="visualise" aria-selected="false">Visualise</button>
+            <button type="button" role="tab" data-tab-btn="share" aria-selected="false">Share</button>
           </nav>
         </div>
         <div id="sidebar-scroll">
@@ -49,13 +50,12 @@
               Report issues <a href="https://github.com/auspatious/cogniscient/issues" target="_blank" rel="noopener">here</a>.
             </p>
           </header>
-          <section id="panel-search" class="panel" data-mobile-tab="search"></section>
-          <section id="panel-area" class="panel" data-mobile-tab="area"></section>
-          <section id="panel-items" class="panel" data-mobile-tab="area"></section>
-          <section id="panel-visualise" class="panel" data-mobile-tab="look"></section>
-          <section id="panel-export" class="panel" data-mobile-tab="save"></section>
-          <section id="panel-share" class="panel" data-mobile-tab="save"></section>
-          <section id="panel-status" class="panel" data-mobile-tab="save" aria-live="polite"></section>
+          <section id="panel-find" class="panel" data-mobile-tab="find"></section>
+          <section id="panel-draw" class="panel" data-mobile-tab="draw"></section>
+          <section id="panel-pick" class="panel" data-mobile-tab="pick"></section>
+          <section id="panel-visualise" class="panel" data-mobile-tab="visualise"></section>
+          <section id="panel-share" class="panel" data-mobile-tab="share"></section>
+          <section id="panel-status" class="panel panel-utility" data-mobile-tab="share" aria-live="polite"></section>
         </div>
       </aside>
       <main id="map-container">
