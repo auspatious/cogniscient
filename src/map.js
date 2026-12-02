@@ -1,6 +1,8 @@
 import { Map, Marker, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { VfxJumpControl } from 'maplibre-vfx-jump';
+import { LensDistortion, SlitScan } from '@vfx-js/transitions';
 
 // maplibre v6 resolves its worker relative to import.meta.url, which breaks
 // once Vite bundles it. ?worker&url makes Vite bundle the worker (with its
@@ -16,6 +18,18 @@ export const BASEMAPS = [
   { id: 'map', label: 'Map', short: 'MAP', style: MAPTILER_STYLE },
   { id: 'satellite', label: 'Satellite', short: 'SAT', style: MAPTILER_SATELLITE_STYLE },
 ];
+
+/**
+ * Jumps `map` using `maplibre-vfx-jump` (LensDistortion by default, with a
+ * 1-in-100 surprise SlitScan), returning `true` when handled or `false` if
+ * `vfxJumpTo` isn't attached so callers can fall back to `fitBounds`/`flyTo`.
+ */
+export function jumpToWithVfx(map, camera) {
+  if (typeof map?.vfxJumpTo !== 'function') return false;
+  const rare = Math.random() < 0.01;
+  void map.vfxJumpTo(camera, rare ? { transition: SlitScan, duration: 1.0 } : {});
+  return true;
+}
 
 export function setBasemap(map, id) {
   const basemap = BASEMAPS.find((b) => b.id === id) ?? BASEMAPS[0];
@@ -144,11 +158,14 @@ export function createLocateControl({ getPadding, onLocate, onError } = {}) {
               marker.setLngLat([lng, lat]).addTo(map);
               setMode('active');
               const padding = getPadding?.() ?? 0;
-              map.flyTo({
+              const target = {
                 center: [lng, lat],
                 zoom: Math.max(map.getZoom(), 12),
                 padding,
-              });
+              };
+              if (!jumpToWithVfx(map, target)) {
+                map.flyTo(target);
+              }
               onLocate?.({ lng, lat });
             },
             (err) => {
@@ -202,6 +219,21 @@ export function createMap(container, initialBasemapId = 'map') {
   });
 
   map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
+
+  // WebGL shader transition for place/location jumps (`map.vfxJumpTo()`).
+  // Respects `prefers-reduced-motion: reduce` automatically.
+  try {
+    map.addControl(new VfxJumpControl({
+      transition: LensDistortion,
+      duration: 0.9,
+    }));
+    // Keep the VFX overlay strictly above the map canvas (0) and below all
+    // floating UI controls, search pill, top tray, and mobile bottom sheet.
+    const overlay = document.body.lastElementChild;
+    if (overlay?.tagName === 'CANVAS') overlay.style.zIndex = '1';
+  } catch (err) {
+    console.warn('VfxJumpControl disabled:', err?.message ?? err);
+  }
 
   return map;
 }
