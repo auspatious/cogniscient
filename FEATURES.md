@@ -251,8 +251,9 @@ behaviour should update this file in the same commit. No drift!
   MapLibre `3d` WebGL2 custom layer (`cloud-layer.js`, kept at the top of
   the layer stack, depth-tested against 3D terrain with adaptive elevation
   baseline, sun-slope & vertical Beer-Lambert shading, live Sentinel-2 RGB
-  radiance, smooth lift-off animation, and soft ground punch-out in
-  `preview-layer.js`). Local UI state only; downloads remain unaffected.
+  radiance, smooth lift-off animation, and dark scene-shadow ground fill in
+  `preview-layer.js` using the scene's cloud-shadow / darkest ground tone).
+  Local UI state only; downloads remain unaffected.
 - Directly below the terrain circle, a third circular glyph button
   (open eye when visible, slashed eye when hidden) toggles the preview
   overlay visibility without discarding the cached fetch or re-fetching; it
