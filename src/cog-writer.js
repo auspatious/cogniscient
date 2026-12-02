@@ -243,6 +243,7 @@ function buildGhostHeader() {
  * @param {number} [options.tileSize=256] Tile width/height in pixels (multiple of 16)
  * @param {boolean} [options.overviews=true] Include 2× overview pyramid down to <= tileSize
  * @param {number} [options.compressionLevel=6] Deflate compression level (1–9)
+ * @param {(progress: { phase: string, done: number, total: number, fraction: number }) => void} [options.onProgress]
  * @returns {ArrayBuffer}
  */
 export function writeCOG(data, {
@@ -254,6 +255,7 @@ export function writeCOG(data, {
   tileSize = 256,
   overviews = true,
   compressionLevel = 6,
+  onProgress,
 }) {
   if (!(data instanceof Uint16Array) && !(data instanceof Float32Array)) {
     throw new TypeError('writeCOG expects a Uint16Array or Float32Array');
@@ -277,15 +279,36 @@ export function writeCOG(data, {
   const photometric = samplesPerPixel === 3 ? PHOTO_RGB : PHOTO_MIN_IS_BLACK;
 
   // 1. Build pyramid (level 0 = full-res, levels 1..N = 2× overviews)
-  const levels = [{ data, width, height }];
+  let overviewCount = 0;
   if (overviews) {
-    while (Math.max(levels[levels.length - 1].width, levels[levels.length - 1].height) > tileSize) {
-      const prev = levels[levels.length - 1];
-      levels.push(downsample2x(prev.data, prev.width, prev.height, samplesPerPixel, isFloat, nodataVal));
+    let ow = width;
+    let oh = height;
+    while (Math.max(ow, oh) > tileSize) {
+      ow = Math.ceil(ow / 2);
+      oh = Math.ceil(oh / 2);
+      overviewCount++;
     }
+  }
+  const levels = [{ data, width, height }];
+  for (let i = 0; i < overviewCount; i++) {
+    const prev = levels[levels.length - 1];
+    levels.push(downsample2x(prev.data, prev.width, prev.height, samplesPerPixel, isFloat, nodataVal));
+    onProgress?.({
+      phase: 'overviews',
+      done: i + 1,
+      total: overviewCount,
+      fraction: 0.1 * ((i + 1) / overviewCount),
+    });
   }
 
   // 2. Encode all tiles for every level
+  const totalTiles = levels.reduce(
+    (sum, lvl) => sum + Math.ceil(lvl.width / tileSize) * Math.ceil(lvl.height / tileSize),
+    0,
+  );
+  const notifyEvery = Math.max(1, Math.floor(totalTiles / 100));
+  let encodedTiles = 0;
+
   const encodedLevels = levels.map((lvl) => {
     const tilesX = Math.ceil(lvl.width / tileSize);
     const tilesY = Math.ceil(lvl.height / tileSize);
@@ -295,6 +318,15 @@ export function writeCOG(data, {
         tiles.push(
           encodeTile(lvl.data, lvl.width, lvl.height, samplesPerPixel, tileSize, tx, ty, isFloat, nodataVal, compressionLevel),
         );
+        encodedTiles++;
+        if (onProgress && (encodedTiles % notifyEvery === 0 || encodedTiles === totalTiles)) {
+          onProgress({
+            phase: 'tiles',
+            done: encodedTiles,
+            total: totalTiles,
+            fraction: 0.1 + 0.85 * (encodedTiles / totalTiles),
+          });
+        }
       }
     }
     return { ...lvl, tiles };
@@ -457,5 +489,6 @@ export function writeCOG(data, {
     }
   }
 
+  onProgress?.({ phase: 'finalizing', done: 1, total: 1, fraction: 1 });
   return out.buffer;
 }

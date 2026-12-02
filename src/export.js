@@ -588,12 +588,7 @@ export async function toBlobURL(img, format = 'png') {
   return URL.createObjectURL(await toBlob(img, format));
 }
 
-/**
- * Encode the *raw, unstretched* mosaic arrays as a georeferenced GeoTIFF.
- * 3-band uint16 for 'rgb', 1-band uint16 for 'single' (nodata 0), 1-band
- * float32 for 'index' (nodata NaN).
- */
-export function toGeoTIFFBlob(arrays, drawnBbox, mode = 'rgb') {
+function prepareGeoTIFFInput(arrays, drawnBbox, mode = 'rgb') {
   const { r, g, b, mask, width, height } = arrays;
   const bounds = cropBounds(mask, width, height);
   const x0 = bounds ? bounds.x0 : 0;
@@ -626,12 +621,115 @@ export function toGeoTIFFBlob(arrays, drawnBbox, mode = 'rgb') {
     }
   }
 
-  const arrayBuffer = writeCOG(interleaved, {
+  return {
+    interleaved,
+    isFloat: isIndex,
     width: cropW,
     height: cropH,
     samplesPerPixel: numBands,
     bbox,
     nodata: isIndex ? NaN : 0,
+  };
+}
+
+/**
+ * Encode the *raw, unstretched* mosaic arrays as a georeferenced GeoTIFF.
+ * 3-band uint16 for 'rgb', 1-band uint16 for 'single' (nodata 0), 1-band
+ * float32 for 'index' (nodata NaN).
+ */
+export function toGeoTIFFBlob(arrays, drawnBbox, mode = 'rgb') {
+  const input = prepareGeoTIFFInput(arrays, drawnBbox, mode);
+  const arrayBuffer = writeCOG(input.interleaved, {
+    width: input.width,
+    height: input.height,
+    samplesPerPixel: input.samplesPerPixel,
+    bbox: input.bbox,
+    nodata: input.nodata,
   });
-  return { blob: new Blob([arrayBuffer], { type: 'image/tiff' }), width: cropW, height: cropH };
+  return { blob: new Blob([arrayBuffer], { type: 'image/tiff' }), width: input.width, height: input.height };
+}
+
+function encodeCOGInWorker(input, onProgress) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./cog-worker.js', import.meta.url), { type: 'module' });
+    const cleanup = () => worker.terminate();
+    worker.addEventListener('message', (e) => {
+      const msg = e.data;
+      if (msg.type === 'progress') {
+        onProgress?.({
+          phase: msg.phase,
+          done: msg.done,
+          total: msg.total,
+          fraction: 0.08 + 0.91 * msg.fraction,
+        });
+      } else if (msg.type === 'done') {
+        cleanup();
+        resolve(msg.buffer);
+      } else if (msg.type === 'error') {
+        cleanup();
+        reject(new Error(msg.message || 'COG encoding failed'));
+      }
+    });
+    worker.addEventListener('error', (err) => {
+      cleanup();
+      reject(new Error(err?.message || 'COG worker error'));
+    });
+
+    const { interleaved, isFloat, width, height, samplesPerPixel, bbox, nodata } = input;
+    worker.postMessage(
+      {
+        buffer: interleaved.buffer,
+        isFloat,
+        width,
+        height,
+        samplesPerPixel,
+        bbox,
+        nodata,
+      },
+      [interleaved.buffer],
+    );
+  });
+}
+
+/**
+ * Async GeoTIFF encoder with live progress updates. Runs COG overview building
+ * and Deflate tile compression off the main thread in a Web Worker when
+ * available (zero-copy buffer transfer), falling back to `writeCOG()` directly
+ * in environments without `Worker` (e.g. Node tests / CLI).
+ */
+export async function toGeoTIFFBlobAsync(arrays, drawnBbox, mode = 'rgb', { onProgress } = {}) {
+  onProgress?.({ phase: 'preparing', done: 0, total: 1, fraction: 0.02 });
+  const input = prepareGeoTIFFInput(arrays, drawnBbox, mode);
+  onProgress?.({ phase: 'overviews', done: 0, total: 1, fraction: 0.08 });
+
+  let arrayBuffer;
+  if (typeof Worker !== 'undefined') {
+    try {
+      arrayBuffer = await encodeCOGInWorker(input, onProgress);
+    } catch (err) {
+      // If Worker instantiation failed before transfer detached the buffer,
+      // fall back cleanly to synchronous encoding; otherwise surface the error.
+      if (input.interleaved.buffer.byteLength === 0) throw err;
+      arrayBuffer = writeCOG(input.interleaved, {
+        width: input.width,
+        height: input.height,
+        samplesPerPixel: input.samplesPerPixel,
+        bbox: input.bbox,
+        nodata: input.nodata,
+        onProgress: (p) => onProgress?.({ ...p, fraction: 0.08 + 0.91 * p.fraction }),
+      });
+    }
+  } else {
+    arrayBuffer = writeCOG(input.interleaved, {
+      width: input.width,
+      height: input.height,
+      samplesPerPixel: input.samplesPerPixel,
+      bbox: input.bbox,
+      nodata: input.nodata,
+      onProgress: (p) => onProgress?.({ ...p, fraction: 0.08 + 0.91 * p.fraction }),
+    });
+  }
+
+  onProgress?.({ phase: 'finalizing', done: 1, total: 1, fraction: 1 });
+  return { blob: new Blob([arrayBuffer], { type: 'image/tiff' }), width: input.width, height: input.height };
 }

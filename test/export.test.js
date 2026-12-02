@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { fromArrayBuffer } from 'geotiff';
 import {
   utmProj, reprojectBbox, projectPoint, unprojectPoint, renderRGBA, cropToValid,
-  cropBounds, bboxForCrop, normalizedDifference, bilinearSample, warpItemInto, toGeoTIFFBlob,
+  cropBounds, bboxForCrop, normalizedDifference, bilinearSample, warpItemInto, toGeoTIFFBlob, toGeoTIFFBlobAsync,
   selectOverview,
 } from '../src/export.js';
 
@@ -543,5 +543,35 @@ describe('toGeoTIFFBlob', () => {
     const raster = await (await tiff.getImage(0)).readRasters();
     expect(raster[0][0]).toBe(10);
     expect(raster[0][1]).toBe(0);
+  });
+
+  it('toGeoTIFFBlobAsync emits monotonic progress and matches synchronous output', async () => {
+    const width = 300;
+    const height = 280;
+    const n = width * height;
+    const r = new Float32Array(n).fill(1500);
+    const g = new Float32Array(n).fill(1200);
+    const b = new Float32Array(n).fill(900);
+    const mask = new Uint8Array(n).fill(1);
+    const arrays = { width, height, r, g, b, mask };
+    const bbox = [147.1, -43.0, 147.4, -42.7];
+
+    const fractions = [];
+    const asyncRes = await toGeoTIFFBlobAsync(arrays, bbox, 'rgb', {
+      onProgress: ({ fraction }) => fractions.push(fraction),
+    });
+    const syncRes = toGeoTIFFBlob(arrays, bbox, 'rgb');
+
+    expect(asyncRes.width).toBe(syncRes.width);
+    expect(asyncRes.height).toBe(syncRes.height);
+    expect(new Uint8Array(await asyncRes.blob.arrayBuffer())).toEqual(
+      new Uint8Array(await syncRes.blob.arrayBuffer()),
+    );
+    expect(fractions.length).toBeGreaterThanOrEqual(3);
+    expect(fractions[0]).toBeGreaterThan(0);
+    expect(fractions[fractions.length - 1]).toBe(1);
+    for (let i = 1; i < fractions.length; i++) {
+      expect(fractions[i]).toBeGreaterThanOrEqual(fractions[i - 1]);
+    }
   });
 });

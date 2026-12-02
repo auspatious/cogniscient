@@ -667,6 +667,30 @@ button:disabled {
   to   { transform: translateX(250%); }
 }
 
+.export-progress {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.export-progress[hidden] {
+  display: none;
+}
+.export-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.export-progress-label {
+  color: var(--muted);
+}
+.export-progress-pct {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Pulsing spinner over the drawn box on the map */
 #map-spinner {
   position: absolute;
