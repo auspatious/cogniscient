@@ -202,7 +202,10 @@ export function createMap(container, initialBasemapId = 'map') {
   });
 
   map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
-  map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }));
 
   return map;
+}
+
+export function addScaleControl(map) {
+  map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
 }

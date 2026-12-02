@@ -240,6 +240,19 @@ behaviour should update this file in the same commit. No drift!
   mountain when off) toggles 3D terrain off/on (eases pitch back to `0`
   when turning off; gently tilts to `45°` when turning back on while flat
   and zoomed in `>= 8`). Local UI state only, not part of the URL.
+- **Secret 3D sky clouds** (OFF by default, toggled via a tiny `24×24 px`
+  cloud button tucked quietly above the bottom-left scalebar — or auto-on
+  with `?clouds3d=1`): zero extra data is fetched while off. Turning it on
+  lazily fetches each scene's 20 m `scl` asset (`fetchSclGrid()` /
+  nearest-neighbour `warpSclInto()` in `export.js`), builds multi-scale
+  cumulus dome heightfields + cirrus density (`buildCloudFields()` in
+  `cloud-fields.js`), and renders 36-slice volumetric 3D cumulus (`SCL`
+  8/9) plus 6-slice high-altitude cirrus (`SCL` 10) in the sky via a
+  MapLibre `3d` WebGL2 custom layer (`cloud-layer.js`, kept at the top of
+  the layer stack, depth-tested against 3D terrain with adaptive elevation
+  baseline, sun-slope & vertical Beer-Lambert shading, live Sentinel-2 RGB
+  radiance, smooth lift-off animation, and soft ground punch-out in
+  `preview-layer.js`). Local UI state only; downloads remain unaffected.
 - Directly below the terrain circle, a third circular glyph button
   (open eye when visible, slashed eye when hidden) toggles the preview
   overlay visibility without discarding the cached fetch or re-fetching; it
