@@ -17,15 +17,16 @@ behaviour should update this file in the same commit. No drift!
      via Nominatim's `/search` endpoint (`searchPlaces()` in `geocode.js` —
      same silent-failure contract as reverse-geocoding for download
      filenames). Up/down cycles results, Enter or click picks one and
-     jumps the map to it with a lens-distortion WebGL shader transition
+     moves the map to it: from wide/world views (`zoom <= 6`) it uses a
+     normal `fitBounds()` zoom, and once already zoomed in (`zoom > 6`) it
+     morphs there with a lens-distortion WebGL shader transition
      (`maplibre-vfx-jump` + `@vfx-js/transitions` `LensDistortion`, with a
      1-in-100 surprise `SlitScan`, via `jumpToWithVfx()` and
-     `map.cameraForBounds()`, falling back to `fitBounds()` and respecting
-     `prefers-reduced-motion: reduce`); the map's existing `moveend` handler
-     re-triggers the STAC search. Once a region box is drawn, the search
-     pill collapses into a compact magnifying-glass circle (tap to expand,
-     dismiss to re-collapse; expands automatically again if the box is
-     cleared).
+     `map.cameraForBounds()`, respecting `prefers-reduced-motion: reduce`);
+     the map's existing `moveend` handler re-triggers the STAC search. Once
+     a region box is drawn, the search pill collapses into a compact
+     magnifying-glass circle (tap to expand, dismiss to re-collapse; expands
+     automatically again if the box is cleared).
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
    Escape or the top info tray's Cancel button aborts without clearing an
@@ -266,13 +267,14 @@ behaviour should update this file in the same commit. No drift!
   stays hidden until a preview is loaded. Local UI state only, not part of
   the URL. MapLibre's zoom, compass, scale, and attribution controls plus a
   custom Safari-safe locate toggle (`createLocateControl()` in `map.js` —
-  first click locates, jumps there via `map.vfxJumpTo()`, and shows a
-  user-location dot; second click cancels or turns it off and removes the
-  dot) use matching dark-glass styling so all map chrome shares one visual
-  language. `VfxJumpControl` (`maplibre-vfx-jump`, `LensDistortion`
-  transition with a 1-in-100 `SlitScan` surprise from `@vfx-js/transitions`)
-  is registered on the map with its WebGL overlay layered above the map
-  canvas and below all map UI chrome.
+  first click locates, zooms/morphs there via `jumpToWithVfx()` when
+  `zoom > 6` or `flyTo()` when zoomed out, and shows a user-location dot;
+  second click cancels or turns it off and removes the dot) use matching
+  dark-glass styling so all map chrome shares one visual language.
+  `VfxJumpControl` (`maplibre-vfx-jump`, `LensDistortion` transition with a
+  1-in-100 `SlitScan` surprise from `@vfx-js/transitions`, active when
+  `zoom > 6`) is registered on the map with its WebGL overlay layered above
+  the map canvas and below all map UI chrome.
 - Default view: whole world (center [0, 20], zoom 1).
 - STAC footprints always drawn (logo blue #3474c7); when a box is drawn
   and a day is selected, only that day's footprints show, highlighted in
