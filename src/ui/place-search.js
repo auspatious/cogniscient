@@ -1,4 +1,5 @@
 import { searchPlaces } from '../geocode.js';
+import { jumpToWithVfx } from '../map.js';
 
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -133,7 +134,11 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, onFocusChange, getFi
     const r = results[i];
     if (!r) return;
     const padding = getFitBoundsPadding?.() ?? 40;
-    map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding, maxZoom: 16 });
+    const bounds = [[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]];
+    const camera = map.cameraForBounds(bounds, { padding, maxZoom: 16 });
+    if (!camera || !jumpToWithVfx(map, camera)) {
+      map.fitBounds(bounds, { padding, maxZoom: 16 });
+    }
     placeInput.value = r.label;
     syncClear();
     placeInput.blur();
