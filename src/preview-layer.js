@@ -40,6 +40,7 @@ in float v_mercY;
 
 uniform sampler2D u_data;
 uniform sampler2D u_lut;
+uniform sampler2D u_cloudField;
 uniform vec2 u_latRange; // (south, north) in degrees
 uniform float u_vmin;
 uniform float u_invRng;
@@ -47,6 +48,7 @@ uniform float u_gamma;
 uniform int u_useColormap;
 uniform int u_hasLut;
 uniform int u_reversed;
+uniform float u_cloudCutout;
 
 out vec4 fragColor;
 
@@ -83,9 +85,17 @@ void main() {
     color = vec3(stretch(val.r), stretch(val.g), stretch(val.b));
   }
 
+  // Softly fade lifted thick clouds out of the draped ground preview when 3D
+  // sky clouds are active, revealing the underlying basemap terrain beneath.
+  float outAlpha = raw.a;
+  if (u_cloudCutout > 0.001) {
+    float cut = texture(u_cloudField, vec2(v_u, v)).a;
+    outAlpha *= 1.0 - u_cloudCutout * cut * 0.90;
+  }
+
   // Offscreen canvas uses premultipliedAlpha: true so MapLibre's Texture
   // upload (UNPACK_PREMULTIPLY_ALPHA_WEBGL = true) is a direct 1:1 GPU copy.
-  fragColor = vec4(color * raw.a, raw.a);
+  fragColor = vec4(color * outAlpha, outAlpha);
 }
 `;
 
@@ -176,30 +186,37 @@ export function createPreviewLayer(id = 'preview-overlay') {
   let vbo = null;
   let dataTex = null;
   let lutTex = null;
+  let cloudFieldTex = null;
   let u = null;
   let maxTexSize = 4096;
   let dataFilter = 0;
 
   let currentArrays = null;
+  let currentCloudFields = null;
   let currentBbox = null;
   let currentViz = { vmin: 0, vmax: 3000, gamma: 1, colormap: 'gray', colormapReversed: false };
   let currentMode = 'rgb';
   let visible = true;
+  let cloudCutout = 0;
 
   let dataDirty = false;
+  let cloudFieldDirty = false;
   let quadDirty = false;
   let lutDirty = true;
   let uploadedColormap = null;
   let packScratch = null;
   let texW = 0;
   let texH = 0;
+  let cloudW = 0;
+  let cloudH = 0;
 
   function resetGlState() {
     gl = null;
-    program = vao = vbo = dataTex = lutTex = u = null;
-    texW = texH = 0;
+    program = vao = vbo = dataTex = lutTex = cloudFieldTex = u = null;
+    texW = texH = cloudW = cloudH = 0;
     uploadedColormap = null;
     dataDirty = !!currentArrays;
+    cloudFieldDirty = !!currentCloudFields?.rgba;
     quadDirty = !!currentBbox;
     lutDirty = true;
   }
@@ -233,6 +250,7 @@ export function createPreviewLayer(id = 'preview-overlay') {
     u = {
       data: gl.getUniformLocation(program, 'u_data'),
       lut: gl.getUniformLocation(program, 'u_lut'),
+      cloudField: gl.getUniformLocation(program, 'u_cloudField'),
       latRange: gl.getUniformLocation(program, 'u_latRange'),
       vmin: gl.getUniformLocation(program, 'u_vmin'),
       invRng: gl.getUniformLocation(program, 'u_invRng'),
@@ -240,6 +258,7 @@ export function createPreviewLayer(id = 'preview-overlay') {
       useColormap: gl.getUniformLocation(program, 'u_useColormap'),
       hasLut: gl.getUniformLocation(program, 'u_hasLut'),
       reversed: gl.getUniformLocation(program, 'u_reversed'),
+      cloudCutout: gl.getUniformLocation(program, 'u_cloudCutout'),
     };
 
     vao = gl.createVertexArray();
@@ -273,12 +292,23 @@ export function createPreviewLayer(id = 'preview-overlay') {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+
+    cloudFieldTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, cloudFieldTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     gl.bindTexture(gl.TEXTURE_2D, null);
 
     texW = 0;
     texH = 0;
+    cloudW = 0;
+    cloudH = 0;
     uploadedColormap = null;
     dataDirty = !!currentArrays;
+    cloudFieldDirty = !!currentCloudFields?.rgba;
     quadDirty = !!currentBbox;
     lutDirty = true;
     return true;
@@ -346,6 +376,49 @@ export function createPreviewLayer(id = 'preview-overlay') {
       lutDirty = false;
     }
 
+    if (cloudFieldDirty && cloudFieldTex) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, cloudFieldTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      if (currentCloudFields?.rgba) {
+        const cw = currentCloudFields.width;
+        const ch = currentCloudFields.height;
+        const step = Math.max(1, Math.ceil(Math.max(cw, ch) / maxTexSize));
+        let uploadData = currentCloudFields.rgba;
+        let uw = cw;
+        let uh = ch;
+        if (step > 1) {
+          uw = Math.ceil(cw / step);
+          uh = Math.ceil(ch / step);
+          uploadData = new Uint8Array(uw * uh * 4);
+          for (let y = 0; y < uh; y++) {
+            const sy = Math.min(ch - 1, y * step);
+            for (let x = 0; x < uw; x++) {
+              const si = (sy * cw + Math.min(cw - 1, x * step)) * 4;
+              const di = (y * uw + x) * 4;
+              uploadData[di] = currentCloudFields.rgba[si];
+              uploadData[di + 1] = currentCloudFields.rgba[si + 1];
+              uploadData[di + 2] = currentCloudFields.rgba[si + 2];
+              uploadData[di + 3] = currentCloudFields.rgba[si + 3];
+            }
+          }
+        }
+        if (uw === cloudW && uh === cloudH) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, uw, uh, gl.RGBA, gl.UNSIGNED_BYTE, uploadData);
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, uw, uh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uploadData);
+          cloudW = uw;
+          cloudH = uh;
+        }
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        cloudW = 0;
+        cloudH = 0;
+      }
+      cloudFieldDirty = false;
+    }
+
     gl.viewport(0, 0, texW, texH);
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 0);
@@ -362,6 +435,10 @@ export function createPreviewLayer(id = 'preview-overlay') {
     gl.bindTexture(gl.TEXTURE_2D, lutTex);
     gl.uniform1i(u.lut, 1);
 
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, cloudFieldTex);
+    gl.uniform1i(u.cloudField, 2);
+
     gl.uniform2f(u.latRange, currentBbox[1], currentBbox[3]);
     gl.uniform1f(u.vmin, currentViz.vmin);
     gl.uniform1f(u.invRng, 1 / ((currentViz.vmax - currentViz.vmin) || 1));
@@ -369,6 +446,7 @@ export function createPreviewLayer(id = 'preview-overlay') {
     gl.uniform1i(u.useColormap, useColormap ? 1 : 0);
     gl.uniform1i(u.hasLut, lut ? 1 : 0);
     gl.uniform1i(u.reversed, currentViz.colormapReversed ? 1 : 0);
+    gl.uniform1f(u.cloudCutout, currentCloudFields?.rgba ? cloudCutout : 0);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -449,17 +527,32 @@ export function createPreviewLayer(id = 'preview-overlay') {
       }
     },
 
+    setCloudCutout(fields, amount) {
+      if (fields !== undefined) {
+        currentCloudFields = fields;
+        cloudFieldDirty = true;
+      }
+      cloudCutout = Math.max(0, Math.min(1, amount ?? 0));
+      if (currentArrays && currentBbox) syncMapLayer();
+    },
+
     clear() {
       currentArrays = null;
+      currentCloudFields = null;
       currentBbox = null;
       packScratch = null;
       dataDirty = false;
+      cloudFieldDirty = false;
       quadDirty = false;
       if (gl && !gl.isContextLost() && dataTex && (texW || texH)) {
         gl.bindTexture(gl.TEXTURE_2D, dataTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(4));
+        if (cloudFieldTex) {
+          gl.bindTexture(gl.TEXTURE_2D, cloudFieldTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        }
         gl.bindTexture(gl.TEXTURE_2D, null);
-        texW = texH = 0;
+        texW = texH = cloudW = cloudH = 0;
         if (canvas) {
           canvas.width = 1;
           canvas.height = 1;

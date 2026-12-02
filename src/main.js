@@ -1,13 +1,15 @@
 import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
-import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl } from './map.js';
+import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl, addScaleControl } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
 import { createPreviewLayer } from './preview-layer.js';
+import { createCloudLayer } from './cloud-layer.js';
+import { buildCloudFields } from './cloud-fields.js';
 import { groupByDay } from './mosaic.js';
-import { streamComposite, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlobAsync } from './export.js';
+import { streamComposite, fetchSclGrid, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlobAsync } from './export.js';
 import { outputSize } from './overviews.js';
 import { placeLabel, placeName } from './geocode.js';
 import { renderPlaceSearch } from './ui/place-search.js';
@@ -35,11 +37,21 @@ const urlState = parseParams(location.search);
   if (Object.keys(patch).length) set(patch);
 }
 
+function initialClouds3D() {
+  if (typeof location !== 'undefined') {
+    const param = new URLSearchParams(location.search).get('clouds3d');
+    if (param === '1' || param === 'true') return true;
+  }
+  return false;
+}
+
 const map = createMap('map', state.basemap);
 const previewLayer = createPreviewLayer();
-let cache = null;         // { key, recipeKey, arrays }
+const cloudLayer = createCloudLayer();
+let cache = null;         // { key, recipeKey, arrays, cloudFields }
 let inFlightKey = null;   // string
 let fetchAbort = null;    // AbortController for in-flight COG reads
+let sclAbort = null;      // AbortController for lazy SCL fetch
 if (import.meta.env.DEV) {
   window.__map__ = map;
   window.__state__ = state;
@@ -53,6 +65,7 @@ const GLYPH_EARTH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"
 const GLYPH_MAP = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`;
 const GLYPH_TERRAIN_ON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9.5 7 14 15l2.5-3.5L21 19H3Z"/></svg>`;
 const GLYPH_TERRAIN_OFF = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9.5 7 14 15l2.5-3.5L21 19H3Z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
+const GLYPH_SECRET_CLOUD = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 18h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.7 8.4 3.8 3.8 0 0 0 6.5 18Z"/></svg>`;
 const GLYPH_EYE_OPEN = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const GLYPH_EYE_CLOSED = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 5.2A10.4 10.4 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.1 3.9"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="M6.6 6.6A17.8 17.8 0 0 0 2 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.2-.9"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
 
@@ -85,7 +98,24 @@ subscribe(() => {
 
 // 3D terrain toggle (enabled by default; local UI state only).
 let terrainEnabled = true;
+// Secret 3D sky clouds toggle — OFF by default so normal previews never fetch
+// SCL. Lives as a tiny button tucked right above the bottom-left scalebar.
+let cloudsEnabled = initialClouds3D();
+let cloudsLoading = false;
+function cloudsActive() {
+  return cloudsEnabled && terrainEnabled;
+}
+
 const terrainBtn = document.getElementById('terrain-btn');
+let cloudsBtn = null;
+
+function syncCloudsState() {
+  const active = cloudsActive();
+  cloudLayer.setEnabled(active);
+  previewLayer.setCloudCutout(cache?.cloudFields ?? null, active && cache?.cloudFields?.rgba ? 1 : 0);
+  refreshCloudsBtn();
+}
+
 function refreshTerrainBtn() {
   if (!terrainBtn) return;
   const tip = terrainEnabled ? '3D terrain on — click to turn off' : '3D terrain off — click to turn on';
@@ -103,8 +133,102 @@ terrainBtn?.addEventListener('click', () => {
     map.easeTo({ pitch: 45, duration: 400 });
   }
   refreshTerrainBtn();
+  syncCloudsState();
 });
 refreshTerrainBtn();
+
+function refreshCloudsBtn() {
+  if (!cloudsBtn) return;
+  const active = cloudsActive();
+  const tip = cloudsLoading
+    ? 'Lifting 3D clouds…'
+    : active
+      ? '3D sky clouds on — click to turn off'
+      : '3D sky clouds';
+  cloudsBtn.title = tip;
+  cloudsBtn.setAttribute('aria-label', tip);
+  cloudsBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  cloudsBtn.setAttribute('aria-busy', cloudsLoading ? 'true' : 'false');
+}
+
+async function ensureSclForCurrentCache() {
+  if (!cache || cache.cloudFields !== undefined || !state.drawnBbox || !state.selectedDay) return;
+  const group = state.itemsByDay.find((g) => g.day === state.selectedDay);
+  if (!group) return;
+  const targetKey = cache.key;
+  const bbox = state.drawnBbox;
+  sclAbort?.abort();
+  const controller = new AbortController();
+  sclAbort = controller;
+  cloudsLoading = true;
+  refreshCloudsBtn();
+  try {
+    const scl = await fetchSclGrid({
+      items: group.renderItems,
+      drawnBbox: bbox,
+      width: cache.arrays.width,
+      height: cache.arrays.height,
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted || !cache || cache.key !== targetKey) return;
+    cache.arrays.scl = scl;
+    cache.cloudFields = buildCloudFields(scl, cache.arrays.width, cache.arrays.height);
+    if (cloudsActive()) {
+      pushPreviewLayers(cache.arrays, bbox, cache.cloudFields);
+      if (cache.cloudFields.hasCumulus || cache.cloudFields.hasCirrus) {
+        const parts = [];
+        if (cache.cloudFields.hasCumulus) parts.push(`cumulus ${(cache.cloudFields.cumulusCoverage * 100).toFixed(0)}%`);
+        if (cache.cloudFields.hasCirrus) parts.push(`cirrus ${(cache.cloudFields.cirrusCoverage * 100).toFixed(0)}%`);
+        log.info(`3D sky clouds lifted (${parts.join(', ')}).`);
+      }
+    }
+  } finally {
+    if (sclAbort === controller) {
+      sclAbort = null;
+      cloudsLoading = false;
+      refreshCloudsBtn();
+    }
+  }
+}
+
+// Add scalebar first, then the tiny secret cloud button — MapLibre inserts
+// bottom-left controls bottom-up, so the cloud button sits directly above it.
+addScaleControl(map);
+map.addControl({
+  onAdd() {
+    const wrap = document.createElement('div');
+    wrap.className = 'maplibregl-ctrl secret-clouds-ctrl';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'clouds-btn';
+    btn.className = 'secret-clouds-btn';
+    btn.innerHTML = GLYPH_SECRET_CLOUD;
+    btn.addEventListener('click', () => {
+      cloudsEnabled = !cloudsEnabled;
+      if (cloudsEnabled && !terrainEnabled) {
+        terrainEnabled = true;
+        applyTerrain(map, true);
+        refreshTerrainBtn();
+      }
+      if (cloudsActive() && map.getPitch() < 20 && map.getZoom() >= 8) {
+        map.easeTo({ pitch: 52, duration: 450 });
+      }
+      syncCloudsState();
+      if (cloudsActive() && cache && cache.cloudFields === undefined) {
+        ensureSclForCurrentCache();
+      }
+    });
+    cloudsBtn = btn;
+    wrap.appendChild(btn);
+    refreshCloudsBtn();
+    return wrap;
+  },
+  onRemove() {
+    cloudsBtn?.parentElement?.remove();
+    cloudsBtn = null;
+  },
+}, 'bottom-left');
+cloudLayer.setEnabled(cloudsActive());
 
 // Toggle button for hiding/showing the preview overlay without discarding the
 // cached fetch. Hidden until a preview is loaded; local UI state only.
@@ -122,6 +246,7 @@ function refreshPreviewBtn() {
 previewBtn?.addEventListener('click', () => {
   previewVisible = !previewVisible;
   previewLayer.setVisible(previewVisible);
+  cloudLayer.setVisible(previewVisible);
   refreshPreviewBtn();
 });
 refreshPreviewBtn();
@@ -238,6 +363,7 @@ map.on('style.load', () => {
   addFootprintLayers(map);
   if (state.drawnBbox) draw.setBbox(state.drawnBbox);
   previewLayer.attach(map);
+  cloudLayer?.attach(map);
   syncFootprints();
 });
 
@@ -417,8 +543,23 @@ function invalidatePreview() {
   inFlightKey = null;
   fetchAbort?.abort();
   fetchAbort = null;
+  sclAbort?.abort();
+  sclAbort = null;
+  cloudsLoading = false;
+  refreshCloudsBtn();
   previewLayer.clear();
+  cloudLayer.clear();
   refreshPreviewBtn();
+}
+
+function pushPreviewLayers(arrays, bbox, cloudFields) {
+  previewLayer.setData(arrays, bbox, state.viz, state.vizMode);
+  previewLayer.setCloudCutout(cloudFields ?? null, cloudsActive() && cloudFields?.rgba ? 1 : 0);
+  if (cloudFields?.rgba) {
+    cloudLayer.setData(arrays, cloudFields, bbox, state.viz, state.vizMode);
+  } else {
+    cloudLayer.clear();
+  }
 }
 
 async function startFetch() {
@@ -426,7 +567,8 @@ async function startFetch() {
   const recipeKey = sceneRecipeKey();
   if (!key || state.drawnAreaKm2 > HARD_LIMIT_KM2) return;
   if (cache?.key === key) {
-    previewLayer.setData(cache.arrays, state.drawnBbox, state.viz, state.vizMode);
+    pushPreviewLayers(cache.arrays, state.drawnBbox, cache.cloudFields);
+    if (cloudsActive() && cache.cloudFields === undefined) ensureSclForCurrentCache();
     return;
   }
   if (inFlightKey === key) return;
@@ -440,8 +582,11 @@ async function startFetch() {
 
   inFlightKey = key;
   fetchAbort?.abort();
+  sclAbort?.abort();
+  sclAbort = null;
   const controller = new AbortController();
   fetchAbort = controller;
+  const wantScl = cloudsEnabled;
   set({ loading: { active: true, done: 0, total: group.renderItems.length, message: 'Preparing' } });
   showSpinner(true);
 
@@ -453,20 +598,35 @@ async function startFetch() {
       bands: activeBands(state),
       width: size.width,
       height: size.height,
+      includeScl: wantScl,
       signal: controller.signal,
       onLog: log.info,
       onPartial: (partialArrays, done, total) => {
         if (controller.signal.aborted || inFlightKey !== key) return;
-        cache = { key, recipeKey, arrays: partialArrays };
+        const cloudFields = wantScl && partialArrays.scl
+          ? buildCloudFields(partialArrays.scl, partialArrays.width, partialArrays.height)
+          : undefined;
+        cache = { key, recipeKey, arrays: partialArrays, cloudFields };
         refreshPreviewBtn();
         set({ loading: { active: true, done, total, message: `Streaming ${done}/${total}` } });
-        previewLayer.setData(partialArrays, bbox, state.viz, state.vizMode);
+        pushPreviewLayers(partialArrays, bbox, cloudFields);
       },
     });
     if (!controller.signal.aborted && inFlightKey === key) {
-      cache = { key, recipeKey, arrays };
+      const cloudFields = wantScl && arrays.scl
+        ? buildCloudFields(arrays.scl, arrays.width, arrays.height)
+        : undefined;
+      cache = { key, recipeKey, arrays, cloudFields };
       refreshPreviewBtn();
-      previewLayer.setData(arrays, bbox, state.viz, state.vizMode);
+      pushPreviewLayers(arrays, bbox, cloudFields);
+      if (cloudsActive() && cloudFields === undefined) {
+        ensureSclForCurrentCache();
+      } else if (cloudFields?.hasCumulus || cloudFields?.hasCirrus) {
+        const parts = [];
+        if (cloudFields.hasCumulus) parts.push(`cumulus ${(cloudFields.cumulusCoverage * 100).toFixed(0)}%`);
+        if (cloudFields.hasCirrus) parts.push(`cirrus ${(cloudFields.cirrusCoverage * 100).toFixed(0)}%`);
+        log.info(`3D sky clouds lifted (${parts.join(', ')}).`);
+      }
       log.ok('Preview ready.');
     }
   } catch (err) {
@@ -497,6 +657,7 @@ subscribe((s) => {
       s.viz.colormapReversed !== prev.colormapReversed;
     if (visualChanged && cache?.recipeKey === sceneRecipeKey()) {
       previewLayer.setViz(s.viz, s.vizMode);
+      cloudLayer?.setViz(s.viz, s.vizMode);
     }
   }
 

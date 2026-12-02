@@ -944,6 +944,48 @@ button:disabled {
   backdrop-filter: blur(8px);
 }
 
+/* Secret tiny 3D sky-clouds toggle, tucked quietly above the bottom-left scalebar. */
+#map .secret-clouds-ctrl {
+  margin-bottom: 6px;
+}
+
+#map .secret-clouds-btn {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(25, 25, 25, 0.56);
+  color: var(--muted);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(8px);
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity 0.18s ease, color 0.18s ease, border-color 0.18s ease, background 0.18s ease, transform 0.15s ease;
+}
+
+#map .secret-clouds-btn:hover {
+  opacity: 1;
+  color: var(--text);
+  background: rgba(25, 25, 25, 0.88);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+#map .secret-clouds-btn[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--accent-2);
+  background: rgba(25, 25, 25, 0.9);
+  border-color: rgba(251, 194, 123, 0.55);
+}
+
+#map .secret-clouds-btn[aria-busy="true"] {
+  opacity: 1;
+  animation: locate-pulse 1s ease-in-out infinite;
+}
+
 #map .maplibregl-ctrl-attrib {
   background: rgba(25, 25, 25, 0.78);
   color: var(--muted);
@@ -1350,13 +1392,13 @@ button:disabled {
   }
 
   /* Respect safe areas & keep bottom map controls clear of the collapsed sheet. */
-  .maplibregl-ctrl-top-right {
+  #map .maplibregl-ctrl-top-right {
     top: env(safe-area-inset-top, 0px);
     right: env(safe-area-inset-right, 0px);
   }
 
-  .maplibregl-ctrl-bottom-left,
-  .maplibregl-ctrl-bottom-right {
+  #map .maplibregl-ctrl-bottom-left,
+  #map .maplibregl-ctrl-bottom-right {
     bottom: calc(90px + env(safe-area-inset-bottom, 0px));
   }
 }

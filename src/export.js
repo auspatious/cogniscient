@@ -4,6 +4,7 @@ import { booleanIntersects } from '@turf/boolean-intersects';
 import { colormapLUT } from './colormap.js';
 import { encodeImage, MIME } from './encode.js';
 import { writeCOG } from './cog-writer.js';
+import { sclPriority } from './cloud-fields.js';
 import { parseUtmEpsg, utmProj, utmRowConstants, projectPoint, unprojectPoint } from './utm.js';
 
 export { utmProj, projectPoint, unprojectPoint };
@@ -119,7 +120,7 @@ export function reprojectBbox(bbox4326, epsg) {
  * dense pixel grid plus its exact origin/resolution for per-pixel warping in
  * `warpItemInto()`, or `null` when the item doesn't intersect the drawn box.
  */
-async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, signal, usePool = true) {
+async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, signal, usePool = true, resampleMethod = 'bilinear') {
   const tiff = await openAsset(href);
   const { first, overviews } = await getOverviews(tiff);
   const epsg = first.getGeoKeys()?.ProjectedCSTypeGeoKey ?? itemEpsg;
@@ -168,7 +169,7 @@ async function readSourceGrid(href, bbox4326, outWidth, outHeight, itemEpsg, sig
     pool: usePool ? getPool() : null,
     fillValue: 0,
     signal,
-    ...(downsample ? { width: readW, height: readH, resampleMethod: 'bilinear' } : {}),
+    ...(downsample ? { width: readW, height: readH, resampleMethod } : {}),
   });
 
   return {
@@ -390,6 +391,55 @@ export function warpItemInto(arrays, grids, bbox4326, modeOrToPixel) {
   }
 }
 
+/**
+ * Nearest-neighbour per-pixel UTM warp for categorical Sentinel-2 SCL grids.
+ * Never interpolates class IDs; on scene overlaps keeps the higher-priority
+ * cloud class (`9` > `8` > `10` > other valid > `0`).
+ */
+export function warpSclInto(sclOut, outWidth, outHeight, grid, bbox4326) {
+  const { i0, i1, j0, j1 } = destRangeFor(grid, bbox4326, outWidth, outHeight);
+  if (i0 >= i1 || j0 >= j1) return;
+
+  const [w4326, s4326, e4326, n4326] = bbox4326;
+  const stepLon = (e4326 - w4326) / outWidth;
+  const stepLat = (n4326 - s4326) / outHeight;
+  const lonStart = w4326 + (i0 + 0.5) * stepLon;
+  const { lon0, n0 } = parseUtmEpsg(grid.epsg);
+
+  const gw = grid.width;
+  const gh = grid.height;
+  const ox = grid.originX;
+  const oy = grid.originY;
+  const invRx = 1 / grid.resX;
+  const invRy = 1 / grid.resY;
+  const pixels = grid.pixels;
+
+  for (let j = j0; j < j1; j++) {
+    const lat = n4326 - (j + 0.5) * stepLat;
+    const { cosLat, k0N, k0Nt, yBase, cx3, cx5, cy4, cy6 } = utmRowConstants(lat, n0);
+    const aStep = stepLon * DEG2RAD * cosLat;
+    let a = (lonStart - lon0) * DEG2RAD * cosLat;
+    const outRowBase = j * outWidth;
+
+    for (let i = i0; i < i1; i++, a += aStep) {
+      const a2 = a * a;
+      const x = 500000 + k0N * a * (1 + a2 * (cx3 + a2 * cx5));
+      const y = yBase + k0Nt * a2 * (0.5 + a2 * (cy4 + a2 * cy6));
+
+      const gx = Math.round((x - ox) * invRx);
+      const gy = Math.round((y - oy) * invRy);
+      if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) continue;
+
+      const code = pixels[gy * gw + gx];
+      if (!code) continue;
+      const outIdx = outRowBase + i;
+      if (sclPriority(code) >= sclPriority(sclOut[outIdx])) {
+        sclOut[outIdx] = code;
+      }
+    }
+  }
+}
+
 /* ── Per-item read + warp, by visualisation mode ──────────────────────── */
 
 /**
@@ -419,11 +469,20 @@ function bandKeysFor(mode, bands) {
 
 async function warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal, usePool) {
   const keys = bandKeysFor(mode, bands);
-  const grids = await Promise.all(
+  const bandPromise = Promise.all(
     keys.map((k) => readSourceGrid(item.assets[k].href, drawnBbox, arrays.width, arrays.height, epsg, signal, usePool)),
   );
+  const sclHref = arrays.scl ? item.assets?.scl?.href : null;
+  const sclPromise = sclHref
+    ? readSourceGrid(sclHref, drawnBbox, arrays.width, arrays.height, epsg, signal, usePool, 'nearest').catch(() => null)
+    : Promise.resolve(null);
+
+  const [grids, sclGrid] = await Promise.all([bandPromise, sclPromise]);
   if (grids.some((gr) => !gr)) return;
   warpItemInto(arrays, grids, drawnBbox, mode);
+  if (arrays.scl && sclGrid) {
+    warpSclInto(arrays.scl, arrays.width, arrays.height, sclGrid, drawnBbox);
+  }
 }
 
 /* ── Streaming composite ──────────────────────────────────────────────── */
@@ -433,12 +492,13 @@ async function warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal, useP
  * bands all arrive and are merged into the mosaic. Returns the same arrays
  * that were streamed — callers can use them for both preview and download.
  */
-export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = { r: 'red', g: 'green', b: 'blue' }, width, height, onPartial, onLog, signal, usePool = true }) {
+export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = { r: 'red', g: 'green', b: 'blue' }, width, height, onPartial, onLog, signal, usePool = true, includeScl = false }) {
   const arrays = {
     r: new Float32Array(width * height),
     g: new Float32Array(width * height),
     b: new Float32Array(width * height),
     mask: new Uint8Array(width * height),
+    ...(includeScl ? { scl: new Uint8Array(width * height) } : {}),
     width,
     height,
   };
@@ -462,6 +522,34 @@ export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = 
   );
 
   return arrays;
+}
+
+/**
+ * Lazily fetches and nearest-neighbour-warps only the 20 m `scl` asset for
+ * `items` into a fresh `Uint8Array(width * height)`. Used when the user turns
+ * on 3D sky clouds after a preview is already loaded so normal previews pay
+ * zero SCL bandwidth cost.
+ */
+export async function fetchSclGrid({ items, drawnBbox, width, height, signal, usePool = true }) {
+  const scl = new Uint8Array(width * height);
+  const drawnPoly = bboxPolygon(drawnBbox);
+  const contributing = items.filter((it) => booleanIntersects(drawnPoly, it));
+
+  await Promise.all(
+    contributing.map(async (item) => {
+      const href = item.assets?.scl?.href;
+      if (!href) return;
+      const epsg = item.properties?.['proj:epsg'] ?? item.properties?.['proj:code'];
+      try {
+        const grid = await readSourceGrid(href, drawnBbox, width, height, epsg, signal, usePool, 'nearest');
+        if (grid) warpSclInto(scl, width, height, grid, drawnBbox);
+      } catch {
+        // Ignore missing/aborted SCL assets so partial scenes still work.
+      }
+    }),
+  );
+
+  return scl;
 }
 
 /* ── Stretch, gamma → ImageData ───────────────────────────────────────── */
