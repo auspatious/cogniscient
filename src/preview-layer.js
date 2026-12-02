@@ -49,6 +49,7 @@ uniform int u_useColormap;
 uniform int u_hasLut;
 uniform int u_reversed;
 uniform float u_cloudCutout;
+uniform vec3 u_cloudFill;
 
 out vec4 fragColor;
 
@@ -85,17 +86,16 @@ void main() {
     color = vec3(stretch(val.r), stretch(val.g), stretch(val.b));
   }
 
-  // Softly fade lifted thick clouds out of the draped ground preview when 3D
-  // sky clouds are active, revealing the underlying basemap terrain beneath.
-  float outAlpha = raw.a;
+  // Fill ground footprints left by lifted 3D clouds with the scene's dark
+  // shadow/ground tone so the image stays solid instead of punching holes.
   if (u_cloudCutout > 0.001) {
     float cut = texture(u_cloudField, vec2(v_u, v)).a;
-    outAlpha *= 1.0 - u_cloudCutout * cut * 0.90;
+    color = mix(color, u_cloudFill, clamp(u_cloudCutout * cut, 0.0, 1.0));
   }
 
   // Offscreen canvas uses premultipliedAlpha: true so MapLibre's Texture
   // upload (UNPACK_PREMULTIPLY_ALPHA_WEBGL = true) is a direct 1:1 GPU copy.
-  fragColor = vec4(color * outAlpha, outAlpha);
+  fragColor = vec4(color * raw.a, raw.a);
 }
 `;
 
@@ -175,6 +175,55 @@ function bboxToCoordinates([w, s, e, n]) {
     [e, s],
     [w, s],
   ];
+}
+
+/**
+ * Computes a dark scene-matched fill colour [0..1] for the ground footprints
+ * left behind by lifted 3D clouds: prefers the average of real Sentinel-2
+ * cloud-shadow pixels (SCL 3), falling back to the darkest 20% of clear ground
+ * pixels, or dark charcoal for non-RGB modes.
+ */
+function computeCloudFill(arrays, viz, mode) {
+  if (!arrays || mode !== 'rgb') return [0.06, 0.07, 0.08];
+  const { r, g, b, mask, scl, width, height } = arrays;
+  const n = width * height;
+  const step = Math.max(1, Math.floor(n / 4000));
+
+  let sr = 0, sg = 0, sb = 0, sc = 0;
+  const clear = [];
+  for (let i = 0; i < n; i += step) {
+    if (!mask[i]) continue;
+    const code = scl ? scl[i] : 0;
+    if (code === 8 || code === 9 || code === 10) continue;
+    if (code === 3) {
+      sr += r[i]; sg += g[i]; sb += b[i]; sc++;
+    } else {
+      clear.push([r[i] + g[i] + b[i], r[i], g[i], b[i]]);
+    }
+  }
+
+  let rawR = 0, rawG = 0, rawB = 0, darken = 0.85;
+  if (sc >= 12) {
+    rawR = sr / sc; rawG = sg / sc; rawB = sb / sc;
+  } else if (clear.length) {
+    clear.sort((a, b) => a[0] - b[0]);
+    const take = Math.max(1, Math.ceil(clear.length * 0.2));
+    for (let i = 0; i < take; i++) {
+      rawR += clear[i][1]; rawG += clear[i][2]; rawB += clear[i][3];
+    }
+    rawR /= take; rawG /= take; rawB /= take;
+    darken = 0.6;
+  } else {
+    return [0.06, 0.07, 0.08];
+  }
+
+  const invRng = 1 / ((viz.vmax - viz.vmin) || 1);
+  const st = (v) => {
+    const x = Math.max(0, Math.min(1, (v - viz.vmin) * invRng));
+    const y = viz.gamma === 1 || x <= 0 || x >= 1 ? x : Math.pow(x, viz.gamma);
+    return Math.min(0.28, y * darken);
+  };
+  return [st(rawR), st(rawG), st(rawB)];
 }
 
 export function createPreviewLayer(id = 'preview-overlay') {
@@ -259,6 +308,7 @@ export function createPreviewLayer(id = 'preview-overlay') {
       hasLut: gl.getUniformLocation(program, 'u_hasLut'),
       reversed: gl.getUniformLocation(program, 'u_reversed'),
       cloudCutout: gl.getUniformLocation(program, 'u_cloudCutout'),
+      cloudFill: gl.getUniformLocation(program, 'u_cloudFill'),
     };
 
     vao = gl.createVertexArray();
@@ -446,7 +496,14 @@ export function createPreviewLayer(id = 'preview-overlay') {
     gl.uniform1i(u.useColormap, useColormap ? 1 : 0);
     gl.uniform1i(u.hasLut, lut ? 1 : 0);
     gl.uniform1i(u.reversed, currentViz.colormapReversed ? 1 : 0);
-    gl.uniform1f(u.cloudCutout, currentCloudFields?.rgba ? cloudCutout : 0);
+    const activeCutout = currentCloudFields?.rgba ? cloudCutout : 0;
+    gl.uniform1f(u.cloudCutout, activeCutout);
+    if (activeCutout > 0.001) {
+      const [fr, fg, fb] = computeCloudFill(currentArrays, currentViz, currentMode);
+      gl.uniform3f(u.cloudFill, fr, fg, fb);
+    } else {
+      gl.uniform3f(u.cloudFill, 0.06, 0.07, 0.08);
+    }
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
