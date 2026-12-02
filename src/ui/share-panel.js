@@ -18,7 +18,26 @@ export function renderSharePanel(el, { onDownload, onDownloadStac }) {
       <div class="subhead">Link</div>
       <button id="share-btn" class="secondary" title="${canWebShare ? 'Share link to this view' : 'Copy link to this view'}">${shareLabel}</button>
     </div>
-    <div class="subsection" id="export-section"></div>
+    <div class="subsection" id="export-section">
+      <div class="subhead">Export</div>
+      <div class="row">
+        <select id="fmt" aria-label="Export format">
+          <option value="png">PNG</option>
+          <option value="jpg">JPG</option>
+          <option value="tif">COG</option>
+        </select>
+        <button id="dl-btn">Download</button>
+        <button id="dl-stac-btn" class="secondary">Metadata</button>
+      </div>
+      <div class="export-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Preparing download" hidden>
+        <div class="export-progress-head">
+          <span class="export-progress-label">Preparing download…</span>
+          <span class="export-progress-pct"></span>
+        </div>
+        <div class="bar"><span></span></div>
+      </div>
+      <p class="hint" hidden></p>
+    </div>
   `;
 
   const shareBtn = el.querySelector('#share-btn');
@@ -44,8 +63,20 @@ export function renderSharePanel(el, { onDownload, onDownloadStac }) {
     }
   });
 
-  const exportEl = el.querySelector('#export-section');
-  let lastKey = null;
+  const fmtEl = el.querySelector('#fmt');
+  const dlBtn = el.querySelector('#dl-btn');
+  const stacBtn = el.querySelector('#dl-stac-btn');
+  const progressEl = el.querySelector('.export-progress');
+  const progressLabel = el.querySelector('.export-progress-label');
+  const progressPct = el.querySelector('.export-progress-pct');
+  const barEl = el.querySelector('.export-progress .bar');
+  const barFill = el.querySelector('.export-progress .bar span');
+  const hintEl = el.querySelector('#export-section .hint');
+
+  fmtEl.addEventListener('change', (e) => setViz({ format: e.target.value }));
+  dlBtn.addEventListener('click', onDownload);
+  stacBtn.addEventListener('click', onDownloadStac);
+
   subscribe(() => {
     const reason = !state.drawnBbox
       ? 'Draw a box first'
@@ -54,27 +85,39 @@ export function renderSharePanel(el, { onDownload, onDownloadStac }) {
         : state.loading.active
           ? 'Preview is still loading…'
           : '';
-    const canDl = !reason;
+    const isExporting = !!state.exporting.active;
+    const canDl = !reason && !isExporting;
 
-    const key = `${reason}|${state.viz.format}`;
-    if (key === lastKey) return;
-    lastKey = key;
+    if (fmtEl.value !== state.viz.format) fmtEl.value = state.viz.format;
+    fmtEl.disabled = isExporting;
 
-    exportEl.innerHTML = `
-      <div class="subhead">Export</div>
-      <div class="row">
-        <select id="fmt" aria-label="Export format">
-          <option value="png" ${state.viz.format === 'png' ? 'selected' : ''}>PNG</option>
-          <option value="jpg" ${state.viz.format === 'jpg' ? 'selected' : ''}>JPG</option>
-          <option value="tif" ${state.viz.format === 'tif' ? 'selected' : ''}>COG</option>
-        </select>
-        <button id="dl-btn" ${canDl ? '' : 'disabled'} title="${reason || 'Download the current preview'}">Download</button>
-        <button id="dl-stac-btn" class="secondary" ${canDl ? '' : 'disabled'} title="${reason || 'Save a STAC document describing how this export was produced'}">Metadata</button>
-      </div>
-      ${reason ? `<p class="hint">${reason}</p>` : ''}
-    `;
-    exportEl.querySelector('#fmt').addEventListener('change', (e) => setViz({ format: e.target.value }));
-    exportEl.querySelector('#dl-btn').addEventListener('click', onDownload);
-    exportEl.querySelector('#dl-stac-btn').addEventListener('click', onDownloadStac);
+    dlBtn.disabled = !canDl;
+    dlBtn.textContent = isExporting ? 'Preparing…' : 'Download';
+    dlBtn.title = isExporting ? 'Preparing download…' : (reason || 'Download the current preview');
+
+    stacBtn.disabled = !canDl;
+    stacBtn.title = reason || 'Save a STAC document describing how this export was produced';
+
+    hintEl.hidden = !reason || isExporting;
+    hintEl.textContent = reason;
+
+    progressEl.hidden = !isExporting;
+    if (isExporting) {
+      progressLabel.textContent = state.exporting.message || 'Preparing download…';
+      const frac = state.exporting.progress;
+      if (typeof frac === 'number' && Number.isFinite(frac)) {
+        const clamped = Math.max(0, Math.min(1, frac));
+        const pct = Math.round(clamped * 100);
+        barEl.classList.remove('indeterminate');
+        barFill.style.transform = `scaleX(${clamped})`;
+        progressPct.textContent = `${pct}%`;
+        progressEl.setAttribute('aria-valuenow', String(pct));
+      } else {
+        barEl.classList.add('indeterminate');
+        barFill.style.transform = '';
+        progressPct.textContent = '';
+        progressEl.removeAttribute('aria-valuenow');
+      }
+    }
   });
 }

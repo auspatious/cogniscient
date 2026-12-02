@@ -84,6 +84,9 @@ export const state = {
 
   // Live progress for the preview fetch
   loading: { active: false, done: 0, total: 0, message: '' },
+
+  // Live progress while encoding a download (COG / PNG / JPG)
+  exporting: { active: false, progress: null, message: '' },
 };
 
 export function set(patch) {

@@ -7,7 +7,7 @@ import { addFootprintLayers, setFootprints, setSelected } from './footprint-laye
 import { createRectangleDraw } from './rectangle-draw.js';
 import { createPreviewLayer } from './preview-layer.js';
 import { groupByDay } from './mosaic.js';
-import { streamComposite, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlob } from './export.js';
+import { streamComposite, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlobAsync } from './export.js';
 import { outputSize } from './overviews.js';
 import { placeLabel, placeName } from './geocode.js';
 import { renderPlaceSearch } from './ui/place-search.js';
@@ -545,13 +545,43 @@ function triggerDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function nextPaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
 async function download() {
+  if (state.exporting.active) return;
   if (!cache) return log.warn('No preview to save.');
+  const fmt = state.viz.format;
+  set({
+    exporting: {
+      active: true,
+      progress: fmt === 'tif' ? 0 : null,
+      message: 'Preparing download…',
+    },
+  });
   try {
-    const fmt = state.viz.format;
+    // Allow the browser to paint the "Preparing download…" bar before any
+    // pixel interleaving or synchronous PNG/JPG encoding runs.
+    await nextPaint();
     let blob, outWidth, outHeight;
     if (fmt === 'tif') {
-      ({ blob, width: outWidth, height: outHeight } = toGeoTIFFBlob(cache.arrays, state.drawnBbox, state.vizMode));
+      ({ blob, width: outWidth, height: outHeight } = await toGeoTIFFBlobAsync(
+        cache.arrays,
+        state.drawnBbox,
+        state.vizMode,
+        {
+          onProgress: ({ fraction }) => {
+            set({
+              exporting: {
+                active: true,
+                progress: fraction,
+                message: 'Preparing download…',
+              },
+            });
+          },
+        },
+      ));
     } else {
       const img = cropToValid(renderRGBA(cache.arrays, state.viz, state.vizMode), cache.arrays.mask);
       blob = await toBlob(img, fmt);
@@ -563,6 +593,8 @@ async function download() {
     log.ok(`Saved ${outWidth}×${outHeight} px ${fmt.toUpperCase()}`);
   } catch (err) {
     log.err(`Save failed: ${err.message}`);
+  } finally {
+    set({ exporting: { active: false, progress: null, message: '' } });
   }
 }
 

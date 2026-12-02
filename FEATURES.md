@@ -146,6 +146,13 @@ behaviour should update this file in the same commit. No drift!
        front-loaded IFDs + `TileOffsets`/`TileByteCounts`, GDAL structural
        metadata ghost header (`LAYOUT=COG`), and tile data ordered coarsest
        overview first → full-res last.
+     - In the browser, COG encoding runs off the main thread in a dedicated
+       Web Worker (`src/cog-worker.js`, zero-copy buffer transfer via
+       `toGeoTIFFBlobAsync()`) so large exports never freeze the UI,
+       driving a live **"Preparing download…"** progress bar (with live
+       percentage for COG and indeterminate bar for PNG/JPG) directly below
+       the Export buttons in the Share panel while disabling duplicate
+       clicks until the file saves.
    - **Metadata**: a second button next to Download saves a minimal STAC
      Item (`src/stac-provenance.js`, `buildStacProvenance()`) describing how
      the export was produced — source-scene lineage (`derived_from` links

@@ -169,6 +169,42 @@ describe('writeCOG', () => {
     expect(Array.from(band)).toEqual([100, 200, 300, 400]);
   });
 
+  it('reports monotonic progress from overviews through tiles to finalizing', () => {
+    const width = 600;
+    const height = 400;
+    const data = new Uint16Array(width * height);
+    data.fill(1234);
+
+    const events = [];
+    const buf = writeCOG(data, {
+      width,
+      height,
+      samplesPerPixel: 1,
+      bbox: [0, 0, 1, 1],
+      tileSize: 256,
+      onProgress: (p) => events.push(p),
+    });
+
+    const plain = writeCOG(data, {
+      width,
+      height,
+      samplesPerPixel: 1,
+      bbox: [0, 0, 1, 1],
+      tileSize: 256,
+    });
+    expect(new Uint8Array(buf)).toEqual(new Uint8Array(plain));
+
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    expect(events.some((e) => e.phase === 'overviews')).toBe(true);
+    expect(events.some((e) => e.phase === 'tiles')).toBe(true);
+    expect(events[events.length - 1]).toMatchObject({ phase: 'finalizing', fraction: 1 });
+    for (let i = 1; i < events.length; i++) {
+      expect(events[i].fraction).toBeGreaterThanOrEqual(events[i - 1].fraction);
+    }
+    expect(events[0].fraction).toBeGreaterThan(0);
+    expect(events[events.length - 1].fraction).toBe(1);
+  });
+
   it('validates inputs', () => {
     expect(() => writeCOG(new Uint8Array(4), { width: 2, height: 2, bbox: [0, 0, 1, 1] })).toThrow(TypeError);
     expect(() => writeCOG(new Uint16Array(4), { width: 2, height: 2, samplesPerPixel: 2, bbox: [0, 0, 1, 1] })).toThrow(RangeError);
