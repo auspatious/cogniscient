@@ -19,13 +19,17 @@ export const BASEMAPS = [
   { id: 'satellite', label: 'Satellite', short: 'SAT', style: MAPTILER_SATELLITE_STYLE },
 ];
 
+const VFX_JUMP_MIN_ZOOM = 6;
+
 /**
  * Jumps `map` using `maplibre-vfx-jump` (LensDistortion by default, with a
- * 1-in-100 surprise SlitScan), returning `true` when handled or `false` if
- * `vfxJumpTo` isn't attached so callers can fall back to `fitBounds`/`flyTo`.
+ * 1-in-100 surprise SlitScan) when already zoomed in past `VFX_JUMP_MIN_ZOOM`
+ * (> 6). Returns `false` at wider/world views so callers perform a normal
+ * `fitBounds`/`flyTo` zoom, or when `vfxJumpTo` isn't attached.
  */
 export function jumpToWithVfx(map, camera) {
   if (typeof map?.vfxJumpTo !== 'function') return false;
+  if (typeof map.getZoom === 'function' && map.getZoom() <= VFX_JUMP_MIN_ZOOM) return false;
   const rare = Math.random() < 0.01;
   void map.vfxJumpTo(camera, rare ? { transition: SlitScan, duration: 1.0 } : {});
   return true;
