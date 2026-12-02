@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   buildCloudFields,
   sclPriority,
+  SCL_SATURATED,
+  SCL_UNCLASSIFIED,
   SCL_CLOUD_MEDIUM,
   SCL_CLOUD_HIGH,
   SCL_CIRRUS,
+  SCL_SNOW_ICE,
 } from '../src/cloud-fields.js';
 import { warpSclInto, projectPoint } from '../src/export.js';
 
@@ -76,6 +79,42 @@ describe('buildCloudFields', () => {
     expect(res.rgba[o + 1]).toBe(0);
     expect(res.rgba[o + 2]).toBeGreaterThan(200);
     expect(res.rgba[o + 3]).toBe(0); // cirrus does not punch out ground
+  });
+
+  it('promotes cloud-embedded saturated/snow/unclassified cores while keeping isolated snow untouched', () => {
+    const w = 80, h = 80;
+    const scl = new Uint8Array(w * h).fill(4);
+    // Ring of SCL 9 cloud around a saturated (1) + snow-misclassified (11) core
+    for (let y = 10; y < 34; y++) {
+      for (let x = 10; x < 34; x++) {
+        scl[y * w + x] = SCL_CLOUD_HIGH;
+      }
+    }
+    for (let y = 17; y < 27; y++) {
+      for (let x = 17; x < 27; x++) {
+        scl[y * w + x] = x < 22 ? SCL_SATURATED : SCL_SNOW_ICE;
+      }
+    }
+    // Unclassified (7) pixel right on the cloud rim
+    scl[10 * w + 9] = SCL_UNCLASSIFIED;
+    // Isolated cloudless mountain snow patch far away (bottom-right)
+    for (let y = 62; y < 74; y++) {
+      for (let x = 62; x < 74; x++) {
+        scl[y * w + x] = SCL_SNOW_ICE;
+      }
+    }
+
+    const res = buildCloudFields(scl, w, h);
+    const at = (x, y) => {
+      const o = (y * w + x) * 4;
+      return { r: res.rgba[o], a: res.rgba[o + 3] };
+    };
+    expect(at(19, 22).r).toBeGreaterThan(200); // saturated core promoted
+    expect(at(19, 22).a).toBeGreaterThan(200);
+    expect(at(24, 22).r).toBeGreaterThan(200); // cloud-embedded snow core promoted
+    expect(at(24, 22).a).toBeGreaterThan(200);
+    expect(at(68, 68).r).toBe(0);              // isolated mountain snow stays on ground
+    expect(at(68, 68).a).toBe(0);
   });
 });
 
