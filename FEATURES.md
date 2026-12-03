@@ -453,12 +453,14 @@ behaviour should update this file in the same commit. No drift!
     bypass the Worker via `run_worker_first: ["/", "/og.jpg", "/api/magic-search"]`.
   - **Magic Search endpoint (`/api/magic-search`)**: calls Cloudflare
     Workers AI `@cf/cloudflare/clairic` via the Worker `AI` binding (no
-    external API keys), locked strictly to `https://cogniscient.auspatious.com`
-    (`Origin` + `Sec-Fetch-Site: same-origin`, localhost allowed only when
-    serving locally, no CORS headers), protected by native Workers
-    `ratelimits` (per-IP `15 req / 60s` + global circuit breaker
-    `200 req / 60s`), capped at 240 characters, and edge-cached 1 hour per
-    normalized `(today, query)` in `caches.default`.
+    external API keys), locked strictly to same-origin requests from
+    `https://cogniscient.auspatious.com` and Cloudflare preview builds under
+    `https://(*-)image-exporter.alex-e5b.workers.dev` (`Origin` +
+    `Sec-Fetch-Site: same-origin`, localhost allowed only when serving
+    locally, no CORS headers), protected by native Workers `ratelimits`
+    (per-IP `15 req / 60s` + global circuit breaker `200 req / 60s`), capped
+    at 240 characters, and edge-cached 1 hour per normalized `(today, query)`
+    in `caches.default`.
 - Live at https://cogniscient.auspatious.com/.
 - Apache 2.0 licensed; credits to Auspatious, Element 84 / Earth Search,
   Copernicus Sentinel-2 on AWS Open Data, DEA notebook, MapTiler / OSM.

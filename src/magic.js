@@ -8,13 +8,16 @@ export const SENTINEL2_MIN_DATE = '2015-06-23';
 export const CLAIRIC_MODEL = '@cf/cloudflare/clairic';
 
 const ALLOWED_PROD_ORIGINS = new Set(['https://cogniscient.auspatious.com']);
+const ALLOWED_WORKERS_DEV_HOST_RE = /^(?:[a-z0-9-]+-)?image-exporter\.alex-e5b\.workers\.dev$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Locks `/api/magic-search` to `https://cogniscient.auspatious.com` in
- * production, allowing `http://localhost` / `http://127.0.0.1` only when the
- * Worker itself is serving on localhost (local dev). Also rejects cross-site
- * browser requests via `Sec-Fetch-Site`.
+ * production, plus same-origin Cloudflare Workers preview/dev URLs under
+ * `image-exporter.alex-e5b.workers.dev` (including `<hash>-image-exporter...`),
+ * and `http://localhost` / `http://127.0.0.1` only when the Worker itself is
+ * serving on localhost. Also rejects cross-site browser requests via
+ * `Sec-Fetch-Site`.
  */
 export function isAllowedMagicOrigin(request, requestUrl) {
   const secFetchSite = request.headers.get('sec-fetch-site');
@@ -24,7 +27,15 @@ export function isAllowedMagicOrigin(request, requestUrl) {
 
   const origin = request.headers.get('origin');
   if (!origin) return false;
-  if (ALLOWED_PROD_ORIGINS.has(origin)) return true;
+  if (ALLOWED_PROD_ORIGINS.has(origin) && origin === requestUrl.origin) return true;
+
+  if (
+    requestUrl.protocol === 'https:'
+    && ALLOWED_WORKERS_DEV_HOST_RE.test(requestUrl.hostname)
+    && origin === requestUrl.origin
+  ) {
+    return true;
+  }
 
   const isLocalHost = requestUrl.hostname === 'localhost' || requestUrl.hostname === '127.0.0.1';
   if (isLocalHost) {

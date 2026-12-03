@@ -71,6 +71,41 @@ describe('isAllowedMagicOrigin', () => {
     const localToProd = makeReq(prodUrl, { origin: 'http://localhost:5173', secFetchSite: 'same-origin' });
     expect(isAllowedMagicOrigin(localToProd, prodUrl)).toBe(false);
   });
+
+  it('allows same-origin Cloudflare preview/dev URLs on image-exporter.alex-e5b.workers.dev only', () => {
+    const devUrl = new URL('https://image-exporter.alex-e5b.workers.dev/api/magic-search');
+    const previewUrl = new URL('https://a1b2c3d4-image-exporter.alex-e5b.workers.dev/api/magic-search');
+    const otherAcctUrl = new URL('https://image-exporter.other-999.workers.dev/api/magic-search');
+    const otherWorkerUrl = new URL('https://other-app.alex-e5b.workers.dev/api/magic-search');
+    const httpDevUrl = new URL('http://image-exporter.alex-e5b.workers.dev/api/magic-search');
+
+    expect(isAllowedMagicOrigin(
+      makeReq(devUrl, { origin: 'https://image-exporter.alex-e5b.workers.dev', secFetchSite: 'same-origin' }),
+      devUrl,
+    )).toBe(true);
+    expect(isAllowedMagicOrigin(
+      makeReq(previewUrl, { origin: 'https://a1b2c3d4-image-exporter.alex-e5b.workers.dev', secFetchSite: 'same-origin' }),
+      previewUrl,
+    )).toBe(true);
+
+    // Cross-origin from workers.dev to prod, wrong account, wrong worker, or plain HTTP must fail.
+    expect(isAllowedMagicOrigin(
+      makeReq(prodUrl, { origin: 'https://image-exporter.alex-e5b.workers.dev', secFetchSite: 'same-origin' }),
+      prodUrl,
+    )).toBe(false);
+    expect(isAllowedMagicOrigin(
+      makeReq(otherAcctUrl, { origin: 'https://image-exporter.other-999.workers.dev', secFetchSite: 'same-origin' }),
+      otherAcctUrl,
+    )).toBe(false);
+    expect(isAllowedMagicOrigin(
+      makeReq(otherWorkerUrl, { origin: 'https://other-app.alex-e5b.workers.dev', secFetchSite: 'same-origin' }),
+      otherWorkerUrl,
+    )).toBe(false);
+    expect(isAllowedMagicOrigin(
+      makeReq(httpDevUrl, { origin: 'http://image-exporter.alex-e5b.workers.dev', secFetchSite: 'same-origin' }),
+      httpDevUrl,
+    )).toBe(false);
+  });
 });
 
 describe('buildClairicPayload', () => {
