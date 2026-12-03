@@ -29,7 +29,7 @@ export function buildMagicFeedbackHref({ query = '', status = '' } = {}) {
 const EXAMPLES = [
   'Most recent clear view over Hobart',
   'NDVI over the Ba River, Fiji last month',
-  'False colour over the Eye of the Sahara',
+  'False colour Eye of the Sahara, max 4500, gamma 1.75',
 ];
 
 export function hasMagicDismissedCookie(cookieStr = typeof document !== 'undefined' ? document.cookie : '') {

@@ -38,11 +38,12 @@ behaviour should update this file in the same commit. No drift!
      and a **"Let me do it myself"** button. A warm-gold sparkle button
      (`#magic-btn`) tucked right beside the top-left Place search reopens
      Magic Search anytime regardless of the cookie. Submitting a query
-     extracts place, timeframe, cloud cover cap, and spectral preset
+     extracts place, timeframe, cloud cover cap, spectral preset
      (`NDVI`, `NBR`, `MNDWI`, etc., defaulting to True colour RGB when no
      analysis is specified — explicit index names always take precedence
-     over place-name words like "River" or "Harbour"), visibly applies
-     those settings to the **When** and **What** controls (resetting
+     over place-name words like "River" or "Harbour"), and optional display
+     stretch (`stretch_min`, `stretch_max`, `gamma`) directly via Clairic,
+     visibly applies those settings to the **When** and **What** controls (resetting
      omitted date/cloud filters back to defaults so prior searches never
      stick), geocodes the place (retrying preposition forms like
      `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box

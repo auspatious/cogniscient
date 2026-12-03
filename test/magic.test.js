@@ -120,6 +120,9 @@ describe('buildClairicPayload', () => {
       'date_to',
       'max_cloud_cover',
       'visualisation_hint',
+      'stretch_min',
+      'stretch_max',
+      'gamma',
     ]);
     expect(payload.fields.date_from.type).toBe('date');
     expect(payload.fields.max_cloud_cover.type).toBe('number');
@@ -188,7 +191,38 @@ describe('parseClairicResponse', () => {
       cloudCoverMax: 15,
       preset: 'true-color',
       preferRecent: false,
+      vmin: null,
+      vmax: null,
+      gamma: null,
     });
+  });
+
+  it('extracts and snaps stretch_min, stretch_max, and gamma to slider ranges', () => {
+    const sahara = parseClairicResponse({
+      answers: {
+        place: { value: 'Eye of the Sahara', p_null: 0.01 },
+        visualisation_hint: { value: 'False colour', p_null: 0.02 },
+        stretch_max: { value: 4500, p_null: 0.03 },
+        gamma: { value: 1.75, p_null: 0.04 },
+      },
+    }, '2026-12-04', 'False colour Eye of the Sahara, max 4500, gamma 1.75');
+    expect(sahara.preset).toBe('false-color');
+    expect(sahara.vmin).toBeNull();
+    expect(sahara.vmax).toBe(4500);
+    expect(sahara.gamma).toBe(1.75);
+
+    const clamped = parseClairicResponse({
+      answers: {
+        place: { value: 'Barossa Valley', p_null: 0.01 },
+        visualisation_hint: { value: 'NDVI', p_null: 0.02 },
+        stretch_min: { value: 0.8, p_null: 0.05 },
+        stretch_max: { value: -0.2, p_null: 0.05 },
+        gamma: { value: 5, p_null: 0.05 },
+      },
+    }, '2026-12-04', 'NDVI over Barossa Valley');
+    expect(clamped.vmin).toBe(-0.2);
+    expect(clamped.vmax).toBe(0.8);
+    expect(clamped.gamma).toBe(2);
   });
 
   it('sets preferRecent for "Most recent" queries and keeps explicit index over place words', () => {
@@ -241,6 +275,9 @@ describe('parseClairicResponse', () => {
       cloudCoverMax: 100,
       preset: 'nbr',
       preferRecent: false,
+      vmin: null,
+      vmax: null,
+      gamma: null,
     });
   });
 
@@ -474,6 +511,9 @@ describe('worker POST /api/magic-search', () => {
       cloudCoverMax: 10,
       preset: 'ndvi',
       preferRecent: false,
+      vmin: null,
+      vmax: null,
+      gamma: null,
     });
     expect(env.AI.run).toHaveBeenCalledTimes(1);
     expect(env.AI.run.mock.calls[0][0]).toBe(CLAIRIC_MODEL);

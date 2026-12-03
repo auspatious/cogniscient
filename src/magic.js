@@ -77,6 +77,18 @@ export function buildClairicPayload(query, todayIso) {
         type: 'text',
         instructions: 'Any spectral index, band, or theme requested such as NDVI, NBR, MNDWI, NDWI, NDBI, NDMI, NDRE, false colour, burn scar, wildfire, flood, water, vegetation, crops, drought, urban, or null if not mentioned',
       },
+      stretch_min: {
+        type: 'number',
+        instructions: 'Minimum display stretch value (vmin / min) if requested (0 to 15000 for RGB or single band, -1 to 1 for indices), or null if not mentioned',
+      },
+      stretch_max: {
+        type: 'number',
+        instructions: 'Maximum display stretch value (vmax / max / stretch) if requested (e.g. 4500 for "max 4500" or "stretch 4500", 0 to 15000 for RGB or single band, -1 to 1 for indices), or null if not mentioned',
+      },
+      gamma: {
+        type: 'number',
+        instructions: 'Display gamma value (0.05 to 2.0) if requested (e.g. 1.75 for "gamma 1.75"), or null if not mentioned',
+      },
     },
   };
 }
@@ -176,9 +188,18 @@ function acceptedValue(answer) {
   return answer.value;
 }
 
+const INDEX_PRESETS = new Set(['ndvi', 'ndbi', 'mndwi', 'ndwi', 'ndmi', 'ndre', 'nbr']);
+
+function clampStep(val, min, max, step) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  const clamped = Math.max(min, Math.min(max, val));
+  const snapped = Math.round(clamped / step) * step;
+  return Number(snapped.toFixed(4));
+}
+
 /**
  * Normalizes a raw `@cf/cloudflare/clairic` response into a safe Cogniscient
- * search intent `{ place, dateFrom, dateTo, cloudCoverMax, preset }`.
+ * search intent `{ place, dateFrom, dateTo, cloudCoverMax, preset, preferRecent, vmin, vmax, gamma }`.
  */
 export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   const answers = res?.answers ?? res ?? {};
@@ -214,7 +235,18 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   const preset = mapExplicitPreset(fallbackQuery) ?? mapPresetHint(rawHint) ?? 'true-color';
   const preferRecent = typeof fallbackQuery === 'string' && RECENT_RE.test(fallbackQuery);
 
-  return { place, dateFrom, dateTo, cloudCoverMax, preset, preferRecent };
+  const isIndex = INDEX_PRESETS.has(preset);
+  const [lo, hi, step] = isIndex ? [-1, 1, 0.01] : [0, 15000, 50];
+  let vmin = clampStep(acceptedValue(answers.stretch_min), lo, hi, step);
+  let vmax = clampStep(acceptedValue(answers.stretch_max), lo, hi, step);
+  if (vmin != null && vmax != null && vmin > vmax) [vmin, vmax] = [vmax, vmin];
+  if (vmin != null && vmax != null && vmin === vmax) {
+    vmin = null;
+    vmax = null;
+  }
+  const gamma = clampStep(acceptedValue(answers.gamma), 0.05, 2, 0.05);
+
+  return { place, dateFrom, dateTo, cloudCoverMax, preset, preferRecent, vmin, vmax, gamma };
 }
 
 /**

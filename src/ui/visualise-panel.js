@@ -60,11 +60,24 @@ function bandOptions(selected) {
   return BANDS.map((b) => `<option value="${b.key}" ${selected === b.key ? 'selected' : ''}>${b.label}</option>`).join('');
 }
 
-export function applyPreset(id) {
+export function applyPreset(id, vizOverrides = null) {
   const preset = PRESETS.find((p) => p.id === id);
   if (!preset || preset.mode === null) {
     set({ preset: id }); // 'custom': label only, leaves bands/mode/viz untouched
     return;
+  }
+  const nextViz = { ...state.viz, ...preset.viz };
+  if (vizOverrides) {
+    const gap = minGap(preset.mode);
+    if (typeof vizOverrides.vmin === 'number') nextViz.vmin = vizOverrides.vmin;
+    if (typeof vizOverrides.vmax === 'number') nextViz.vmax = vizOverrides.vmax;
+    if (nextViz.vmin >= nextViz.vmax) {
+      nextViz.vmin = preset.viz.vmin;
+      nextViz.vmax = preset.viz.vmax;
+    } else if (nextViz.vmax - nextViz.vmin < gap) {
+      nextViz.vmax = nextViz.vmin + gap;
+    }
+    if (typeof vizOverrides.gamma === 'number') nextViz.gamma = vizOverrides.gamma;
   }
   set({
     preset: id,
@@ -72,7 +85,7 @@ export function applyPreset(id) {
     ...(preset.bands ? { bands: preset.bands } : {}),
     ...(preset.singleBand ? { singleBand: preset.singleBand } : {}),
     ...(preset.indexBands ? { indexBands: preset.indexBands } : {}),
-    viz: { ...state.viz, ...preset.viz },
+    viz: nextViz,
   });
 }
 

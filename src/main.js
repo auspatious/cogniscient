@@ -553,7 +553,12 @@ async function runMagicSearch(query, { onStatus } = {}) {
       dateTo: nextDateTo,
       cloudCoverMax: effectiveCloud,
     });
-    applyPreset(nextPreset);
+    const vizOverrides = {
+      ...(typeof data.vmin === 'number' ? { vmin: data.vmin } : {}),
+      ...(typeof data.vmax === 'number' ? { vmax: data.vmax } : {}),
+      ...(typeof data.gamma === 'number' ? { gamma: data.gamma } : {}),
+    };
+    applyPreset(nextPreset, Object.keys(vizOverrides).length ? vizOverrides : null);
 
     const padding = mobileSheet.getFitBoundsPadding();
     const bounds = [[targetBox[0], targetBox[1]], [targetBox[2], targetBox[3]]];
