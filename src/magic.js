@@ -47,7 +47,7 @@ export function buildClairicPayload(query, todayIso) {
     fields: {
       place: {
         type: 'text',
-        instructions: 'Geographic location, city, landmark, river, park, island, or region to view',
+        instructions: 'Geocoder-friendly geographic location name (e.g. "Hobart", "Ba River, Fiji", "Eye of the Sahara") without prepositions like "in" or "over"',
       },
       date_from: {
         type: 'date',
@@ -70,26 +70,80 @@ export function buildClairicPayload(query, todayIso) {
   };
 }
 
-const PRESET_RULES = [
-  [/\bnbr\b|burn|fire|bushfire|wildfire|char/i, 'nbr'],
-  [/\bmndwi\b|flood|inundat|wetland|coast|estuar|harbour|harbor|river|lake|water/i, 'mndwi'],
+// Explicit spectral index / band-composite terms always win over loose
+// landscape keywords (e.g. "NDVI over the Ba River" -> ndvi, not mndwi).
+const EXPLICIT_PRESET_RULES = [
+  [/\bnbr\b|burn[\s-]?scar|burn[\s-]?severity|bushfire|wildfire/i, 'nbr'],
+  [/\bmndwi\b|flood(?:ing|ed)?|inundat/i, 'mndwi'],
   [/\bndwi\b/i, 'ndwi'],
   [/\bndre\b|chlorophyll|red[\s-]?edge/i, 'ndre'],
-  [/\bndmi\b|moisture|drought|water[\s-]?stress/i, 'ndmi'],
-  [/\bndvi\b|vegetat|forest|green|crop|farm|agricult|bushland|canopy|pasture/i, 'ndvi'],
-  [/\bndbi\b|urban|built[\s-]?up|city|suburb|development|concrete/i, 'ndbi'],
-  [/false[\s-]?colo|infrared|\bnir\b/i, 'false-color'],
-  [/true[\s-]?colo|natural|\brgb\b|photo/i, 'true-color'],
+  [/\bndmi\b|moisture[\s-]?stress|water[\s-]?stress|drought/i, 'ndmi'],
+  [/\bndvi\b|vegetation[\s-]?health/i, 'ndvi'],
+  [/\bndbi\b|built[\s-]?up/i, 'ndbi'],
+  [/false[\s-]?colou?r|infrared|\bnir\b/i, 'false-color'],
+  [/true[\s-]?colou?r|natural[\s-]?colou?r|\brgb\b/i, 'true-color'],
   [/single[\s-]?band|grayscale|greyscale|monochrome/i, 'single'],
 ];
 
-/** Maps a free-text visualisation hint (or raw query fallback) to a Cogniscient preset ID. */
+// Loose natural-language themes — ONLY applied to Clairic's extracted
+// `visualisation_hint` (never the raw query, where words like "river",
+// "harbour", "city", "forest", or "green" often belong to the place name).
+const THEME_PRESET_RULES = [
+  [/burn|fire|char/i, 'nbr'],
+  [/wetland|coast|estuar|harbour|harbor|river|lake|water/i, 'mndwi'],
+  [/moisture/i, 'ndmi'],
+  [/vegetat|forest|green|crop|farm|agricult|bushland|canopy|pasture/i, 'ndvi'],
+  [/urban|city|suburb|development|concrete/i, 'ndbi'],
+  [/photo/i, 'true-color'],
+];
+
+const RECENT_RE = /\b(most recent|latest|newest)\b/i;
+
+/** Maps a Clairic `visualisation_hint` to a Cogniscient preset ID (explicit first, then themes). */
 export function mapPresetHint(hint) {
   if (!hint || typeof hint !== 'string') return null;
-  for (const [re, id] of PRESET_RULES) {
+  for (const [re, id] of EXPLICIT_PRESET_RULES) {
+    if (re.test(hint)) return id;
+  }
+  for (const [re, id] of THEME_PRESET_RULES) {
     if (re.test(hint)) return id;
   }
   return null;
+}
+
+/** Extracts only unambiguous spectral/visualisation requests from a raw user query. */
+export function mapExplicitPreset(query) {
+  if (!query || typeof query !== 'string') return null;
+  for (const [re, id] of EXPLICIT_PRESET_RULES) {
+    if (re.test(query)) return id;
+  }
+  return null;
+}
+
+/**
+ * Generates clean Nominatim search variants for an extracted place string
+ * (e.g. `"the Ba river in Fiji"` -> `["Ba river, Fiji", "the Ba river in Fiji"]`),
+ * since Nominatim handles `"Place, Country"` far more reliably than `"Place in Country"`.
+ */
+export function placeQueryVariants(place) {
+  if (!place || typeof place !== 'string') return [];
+  const trimmed = place.trim();
+  if (!trimmed) return [];
+  const out = [];
+  const add = (s) => {
+    const clean = s.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ', ').replace(/^,\s*|,\s*$/g, '').trim();
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
+
+  // Prefer normalized comma form first when prepositions like "in"/"near"
+  // join a feature and region (e.g. "Ba river in Fiji" -> "Ba river, Fiji"),
+  // while leaving "of" untouched ("Eye of the Sahara", "Bay of Fires").
+  const withoutLeadingThe = trimmed.replace(/^the\s+/i, '');
+  const commaForm = withoutLeadingThe.replace(/\s+(?:in|near)\s+/i, ', ');
+  if (commaForm !== withoutLeadingThe) add(commaForm);
+  add(trimmed);
+  if (withoutLeadingThe !== trimmed) add(withoutLeadingThe);
+  return out;
 }
 
 function addDaysIso(iso, days) {
@@ -146,17 +200,20 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   }
 
   const rawHint = acceptedValue(answers.visualisation_hint);
-  const preset = mapPresetHint(rawHint) ?? mapPresetHint(fallbackQuery) ?? 'true-color';
+  const preset = mapExplicitPreset(fallbackQuery) ?? mapPresetHint(rawHint) ?? 'true-color';
+  const preferRecent = typeof fallbackQuery === 'string' && RECENT_RE.test(fallbackQuery);
 
-  return { place, dateFrom, dateTo, cloudCoverMax, preset };
+  return { place, dateFrom, dateTo, cloudCoverMax, preset, preferRecent };
 }
 
 /**
- * Picks the clearest 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`,
- * breaking ties by most recent date. If no day achieves 100% coverage, falls
- * back to the highest-coverage (then lowest-cloud) day.
+ * Picks the best 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`:
+ * normally lowest cloud cover first (tie-breaking by most recent), or most
+ * recent first when `preferRecent` is true (e.g. "most recent clear view").
+ * If no day achieves 100% coverage, falls back to the highest-coverage (then
+ * clearest/most recent) day.
  */
-export function pickBestDay(itemsByDay) {
+export function pickBestDay(itemsByDay, { preferRecent = false } = {}) {
   if (!Array.isArray(itemsByDay) || !itemsByDay.length) return null;
   const usable = itemsByDay.filter((g) => (g.renderItems?.length ?? g.items?.length ?? 0) > 0);
   if (!usable.length) return null;
@@ -166,13 +223,18 @@ export function pickBestDay(itemsByDay) {
 
   const fullCover = usable.filter((g) => coverOf(g) >= 99.5);
   if (fullCover.length) {
-    fullCover.sort((a, b) => (cloudOf(a) - cloudOf(b)) || b.day.localeCompare(a.day));
+    fullCover.sort((a, b) => (preferRecent
+      ? b.day.localeCompare(a.day) || (cloudOf(a) - cloudOf(b))
+      : (cloudOf(a) - cloudOf(b)) || b.day.localeCompare(a.day)));
     return { group: fullCover[0], isFullCover: true };
   }
 
   const sorted = [...usable].sort((a, b) => {
     const covDiff = coverOf(b) - coverOf(a);
     if (Math.abs(covDiff) > 5) return covDiff;
+    if (preferRecent) {
+      return b.day.localeCompare(a.day) || (cloudOf(a) - cloudOf(b));
+    }
     const cloudDiff = cloudOf(a) - cloudOf(b);
     if (cloudDiff !== 0) return cloudDiff;
     return b.day.localeCompare(a.day);

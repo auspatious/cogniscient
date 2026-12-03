@@ -27,9 +27,9 @@ export function buildMagicFeedbackHref({ query = '', status = '' } = {}) {
 }
 
 const EXAMPLES = [
-  'Clear view of Hobart last month',
-  'NDVI over Barossa Valley',
-  'Water around Sydney Harbour',
+  'Most recent clear view over Hobart',
+  'NDVI over the Ba River, Fiji last month',
+  'False colour over the Eye of the Sahara',
 ];
 
 export function hasMagicDismissedCookie(cookieStr = typeof document !== 'undefined' ? document.cookie : '') {

@@ -6,6 +6,8 @@ import {
   isAllowedMagicOrigin,
   buildClairicPayload,
   mapPresetHint,
+  mapExplicitPreset,
+  placeQueryVariants,
   parseClairicResponse,
   pickBestDay,
   fitBoxUnderLimit,
@@ -106,6 +108,30 @@ describe('mapPresetHint', () => {
     expect(mapPresetHint('Hobart Tasmania')).toBeNull();
     expect(mapPresetHint(null)).toBeNull();
   });
+
+  it('gives explicit spectral indices precedence over place words like river or harbour', () => {
+    expect(mapPresetHint('NDVI over the Ba river in Fiji last month')).toBe('ndvi');
+    expect(mapPresetHint('False colour over Sydney Harbour')).toBe('false-color');
+    expect(mapExplicitPreset('NDVI over the Ba River, Fiji last month')).toBe('ndvi');
+    expect(mapExplicitPreset('False colour over the Eye of the Sahara')).toBe('false-color');
+    // Plain geographic names without an analysis word must not trigger a non-RGB preset.
+    expect(mapExplicitPreset('Most recent clear view over Hobart')).toBeNull();
+    expect(mapExplicitPreset('Clear view of Ba River, Fiji')).toBeNull();
+    expect(mapExplicitPreset('New York City last week')).toBeNull();
+    expect(mapExplicitPreset('Sydney Harbour yesterday')).toBeNull();
+  });
+});
+
+describe('placeQueryVariants', () => {
+  it('normalizes "X in Y" and "X near Y" to comma form without mangling "of"', () => {
+    expect(placeQueryVariants('the Ba river in Fiji')).toEqual([
+      'Ba river, Fiji',
+      'the Ba river in Fiji',
+      'Ba river in Fiji',
+    ]);
+    expect(placeQueryVariants('Eye of the Sahara')).toEqual(['Eye of the Sahara']);
+    expect(placeQueryVariants('Hobart')).toEqual(['Hobart']);
+  });
 });
 
 describe('parseClairicResponse', () => {
@@ -126,7 +152,28 @@ describe('parseClairicResponse', () => {
       dateTo: '2026-11-30',
       cloudCoverMax: 15,
       preset: 'true-color',
+      preferRecent: false,
     });
+  });
+
+  it('sets preferRecent for "Most recent" queries and keeps explicit index over place words', () => {
+    const res = {
+      answers: {
+        place: { value: 'Hobart', p_null: 0.01 },
+        max_cloud_cover: { value: 10, p_null: 0.1 },
+      },
+    };
+    const parsed = parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
+    expect(parsed.preferRecent).toBe(true);
+    expect(parsed.preset).toBe('true-color');
+
+    const baRes = {
+      answers: {
+        place: { value: 'Ba River, Fiji', p_null: 0.01 },
+        visualisation_hint: { value: 'NDVI over the Ba river', p_null: 0.05 },
+      },
+    };
+    expect(parseClairicResponse(baRes, '2026-12-04', 'NDVI over the Ba River, Fiji last month').preset).toBe('ndvi');
   });
 
   it('expands a single-day extraction into a ±7 day Sentinel-2 revisit window and clamps to today', () => {
@@ -158,6 +205,7 @@ describe('parseClairicResponse', () => {
       dateTo: '2020-02-01',
       cloudCoverMax: 100,
       preset: 'nbr',
+      preferRecent: false,
     });
   });
 
@@ -193,6 +241,14 @@ describe('pickBestDay', () => {
     ]);
     expect(res.isFullCover).toBe(true);
     expect(res.group.day).toBe('2026-11-25');
+
+    // With preferRecent: true, picks the newest 100%-cover day even if slightly cloudier.
+    const recent = pickBestDay([
+      mk('2026-11-28', 100, 9.0),
+      mk('2026-11-19', 100, 2.0),
+    ], { preferRecent: true });
+    expect(recent.isFullCover).toBe(true);
+    expect(recent.group.day).toBe('2026-11-28');
   });
 
   it('falls back to highest coverage (then clearest) when no 100%-cover day exists', () => {
@@ -382,6 +438,7 @@ describe('worker POST /api/magic-search', () => {
       dateTo: '2026-11-30',
       cloudCoverMax: 10,
       preset: 'ndvi',
+      preferRecent: false,
     });
     expect(env.AI.run).toHaveBeenCalledTimes(1);
     expect(env.AI.run.mock.calls[0][0]).toBe(CLAIRIC_MODEL);
