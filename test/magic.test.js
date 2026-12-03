@@ -1,0 +1,378 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  CLAIRIC_MODEL,
+  MAX_MAGIC_QUERY_LEN,
+  SENTINEL2_MIN_DATE,
+  isAllowedMagicOrigin,
+  buildClairicPayload,
+  mapPresetHint,
+  parseClairicResponse,
+  pickBestDay,
+  fitBoxUnderLimit,
+} from '../src/magic.js';
+import { MAGIC_DISMISSED_COOKIE, hasMagicDismissedCookie } from '../src/ui/magic-search.js';
+import worker from '../worker/index.js';
+
+function makeReq(url, { method = 'POST', origin, secFetchSite, ip = '203.0.113.5', body } = {}) {
+  const headers = new Headers();
+  if (origin !== undefined) headers.set('origin', origin);
+  if (secFetchSite !== undefined) headers.set('sec-fetch-site', secFetchSite);
+  if (ip !== undefined) headers.set('cf-connecting-ip', ip);
+  if (body !== undefined) headers.set('content-type', 'application/json');
+  return new Request(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)),
+  });
+}
+
+describe('isAllowedMagicOrigin', () => {
+  const prodUrl = new URL('https://cogniscient.auspatious.com/api/magic-search');
+  const localUrl = new URL('http://127.0.0.1:8787/api/magic-search');
+
+  it('allows the production domain with same-origin Sec-Fetch-Site', () => {
+    const req = makeReq(prodUrl, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'same-origin',
+    });
+    expect(isAllowedMagicOrigin(req, prodUrl)).toBe(true);
+  });
+
+  it('allows the production domain when Sec-Fetch-Site is absent', () => {
+    const req = makeReq(prodUrl, { origin: 'https://cogniscient.auspatious.com' });
+    expect(isAllowedMagicOrigin(req, prodUrl)).toBe(true);
+  });
+
+  it('rejects third-party origins and missing Origin headers', () => {
+    expect(isAllowedMagicOrigin(makeReq(prodUrl, { origin: 'https://evil.example' }), prodUrl)).toBe(false);
+    expect(isAllowedMagicOrigin(makeReq(prodUrl, { origin: 'https://cogniscient.auspatious.com.evil.com' }), prodUrl)).toBe(false);
+    expect(isAllowedMagicOrigin(makeReq(prodUrl, {}), prodUrl)).toBe(false);
+  });
+
+  it('rejects cross-site Sec-Fetch-Site even if Origin matches', () => {
+    const req = makeReq(prodUrl, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'cross-site',
+    });
+    expect(isAllowedMagicOrigin(req, prodUrl)).toBe(false);
+  });
+
+  it('allows localhost only when the worker itself runs on localhost', () => {
+    const fromLocal = makeReq(localUrl, { origin: 'http://localhost:5173', secFetchSite: 'same-origin' });
+    expect(isAllowedMagicOrigin(fromLocal, localUrl)).toBe(true);
+
+    const localToProd = makeReq(prodUrl, { origin: 'http://localhost:5173', secFetchSite: 'same-origin' });
+    expect(isAllowedMagicOrigin(localToProd, prodUrl)).toBe(false);
+  });
+});
+
+describe('buildClairicPayload', () => {
+  it('includes today date, query text, and all expected typed fields', () => {
+    const payload = buildClairicPayload('NDVI over Hobart last month', '2026-12-04');
+    expect(payload.model).toBe('clairic');
+    expect(payload.state).toContain('2026-12-04');
+    expect(payload.state).toContain('NDVI over Hobart last month');
+    expect(Object.keys(payload.fields)).toEqual([
+      'place',
+      'date_from',
+      'date_to',
+      'max_cloud_cover',
+      'visualisation_hint',
+    ]);
+    expect(payload.fields.date_from.type).toBe('date');
+    expect(payload.fields.max_cloud_cover.type).toBe('number');
+  });
+});
+
+describe('mapPresetHint', () => {
+  it('maps natural-language themes and index names to Cogniscient presets', () => {
+    expect(mapPresetHint('burn scar after bushfire')).toBe('nbr');
+    expect(mapPresetHint('NBR')).toBe('nbr');
+    expect(mapPresetHint('flooding along the river')).toBe('mndwi');
+    expect(mapPresetHint('Sydney Harbour water')).toBe('mndwi');
+    expect(mapPresetHint('NDWI')).toBe('ndwi');
+    expect(mapPresetHint('healthy crops and vegetation')).toBe('ndvi');
+    expect(mapPresetHint('chlorophyll red edge')).toBe('ndre');
+    expect(mapPresetHint('drought moisture stress')).toBe('ndmi');
+    expect(mapPresetHint('urban built-up sprawl')).toBe('ndbi');
+    expect(mapPresetHint('false colour infrared')).toBe('false-color');
+    expect(mapPresetHint('true colour photo')).toBe('true-color');
+    expect(mapPresetHint('single band monochrome')).toBe('single');
+    expect(mapPresetHint('Hobart Tasmania')).toBeNull();
+    expect(mapPresetHint(null)).toBeNull();
+  });
+});
+
+describe('parseClairicResponse', () => {
+  it('extracts confident fields and ignores null-probable fields (p_null >= 0.5)', () => {
+    const res = {
+      answers: {
+        place: { value: '  Barossa Valley  ', p_null: 0.02 },
+        date_from: { value: '2026-11-01', p_null: 0.1 },
+        date_to: { value: '2026-11-30', p_null: 0.1 },
+        max_cloud_cover: { value: 15, p_null: 0.2 },
+        visualisation_hint: { value: 'NDVI', p_null: 0.75 },
+      },
+    };
+    const parsed = parseClairicResponse(res, '2026-12-04', 'Barossa Valley in November');
+    expect(parsed).toEqual({
+      place: 'Barossa Valley',
+      dateFrom: '2026-11-01',
+      dateTo: '2026-11-30',
+      cloudCoverMax: 15,
+      preset: null,
+    });
+  });
+
+  it('expands a single-day extraction into a ±7 day Sentinel-2 revisit window and clamps to today', () => {
+    const res = {
+      answers: {
+        place: { value: 'Hobart', p_null: 0.01 },
+        date_from: { value: '2026-12-02', p_null: 0.05 },
+        date_to: { value: '2026-12-02', p_null: 0.05 },
+      },
+    };
+    const parsed = parseClairicResponse(res, '2026-12-04', 'Hobart on Dec 2');
+    expect(parsed.dateFrom).toBe('2026-11-25');
+    expect(parsed.dateTo).toBe('2026-12-04');
+  });
+
+  it('swaps inverted dates, clamps pre-Sentinel-2 dates, clamps cloud %, and falls back to query text for preset', () => {
+    const res = {
+      answers: {
+        place: { value: 'Blue Mountains', p_null: 0.01 },
+        date_from: { value: '2020-02-01', p_null: 0.1 },
+        date_to: { value: '2010-01-01', p_null: 0.1 },
+        max_cloud_cover: { value: 140, p_null: 0.1 },
+      },
+    };
+    const parsed = parseClairicResponse(res, '2026-12-04', 'wildfire scar in Blue Mountains');
+    expect(parsed).toEqual({
+      place: 'Blue Mountains',
+      dateFrom: SENTINEL2_MIN_DATE,
+      dateTo: '2020-02-01',
+      cloudCoverMax: 100,
+      preset: 'nbr',
+    });
+  });
+
+  it('expands one-sided date_from (±14d) or date_to (-30d)', () => {
+    const fromOnly = parseClairicResponse({
+      answers: { date_from: { value: '2026-10-15', p_null: 0.05 } },
+    }, '2026-12-04');
+    expect(fromOnly.dateFrom).toBe('2026-10-01');
+    expect(fromOnly.dateTo).toBe('2026-10-29');
+
+    const toOnly = parseClairicResponse({
+      answers: { date_to: { value: '2026-10-31', p_null: 0.05 } },
+    }, '2026-12-04');
+    expect(toOnly.dateFrom).toBe('2026-10-01');
+    expect(toOnly.dateTo).toBe('2026-10-31');
+  });
+});
+
+describe('pickBestDay', () => {
+  const mk = (day, coverage, meanCloud, count = 1) => ({
+    day,
+    coverage,
+    meanCloud,
+    renderItems: Array.from({ length: count }, (_, i) => ({ id: `${day}-${i}` })),
+  });
+
+  it('strictly prefers 100%-cover days with lowest cloud cover and breaks ties by most recent day', () => {
+    const res = pickBestDay([
+      mk('2026-11-28', 65, 0.1),    // clearer, but incomplete cover
+      mk('2026-11-20', 100, 4.0),   // 100% cover, 4% cloud
+      mk('2026-11-25', 99.8, 4.0),  // 100% cover tie, more recent -> winner
+      mk('2026-11-22', 100, 12.0),  // 100% cover, cloudier
+    ]);
+    expect(res.isFullCover).toBe(true);
+    expect(res.group.day).toBe('2026-11-25');
+  });
+
+  it('falls back to highest coverage (then clearest) when no 100%-cover day exists', () => {
+    const res = pickBestDay([
+      mk('2026-11-10', 40, 1.0),
+      mk('2026-11-15', 82, 18.0),
+      mk('2026-11-18', 80, 3.0), // within 5% of 82%, much clearer -> winner
+    ]);
+    expect(res.isFullCover).toBe(false);
+    expect(res.group.day).toBe('2026-11-18');
+  });
+
+  it('returns null for empty or unusable groups', () => {
+    expect(pickBestDay([])).toBeNull();
+    expect(pickBestDay([mk('2026-11-01', 100, 0, 0)])).toBeNull();
+  });
+});
+
+describe('fitBoxUnderLimit', () => {
+  it('keeps a normal city bbox unchanged', () => {
+    const hobart = [147.2, -42.95, 147.42, -42.8];
+    const fitted = fitBoxUnderLimit(hobart);
+    fitted.forEach((v, i) => expect(v).toBeCloseTo(hobart[i], 6));
+  });
+
+  it('shrinks huge country/state bboxes symmetrically around the centre under maxKm2', () => {
+    const australia = [113, -44, 154, -10];
+    const [w, s, e, n] = fitBoxUnderLimit(australia, { maxKm2: 2500 });
+    const midLng = (w + e) / 2;
+    const midLat = (s + n) / 2;
+    expect(midLng).toBeCloseTo((113 + 154) / 2, 4);
+    expect(midLat).toBeCloseTo((-44 + -10) / 2, 4);
+    const cosLat = Math.cos((midLat * Math.PI) / 180);
+    const areaKm2 = ((n - s) * 111.32) * ((e - w) * 111.32 * cosLat);
+    expect(areaKm2).toBeLessThanOrEqual(2505);
+  });
+
+  it('pads tiny point landmarks to at least minSpanDeg', () => {
+    const [w, s, e, n] = fitBoxUnderLimit([147.32, -42.88, 147.32, -42.88], { minSpanDeg: 0.06 });
+    expect(e - w).toBeCloseTo(0.06, 5);
+    expect(n - s).toBeCloseTo(0.06, 5);
+  });
+});
+
+describe('hasMagicDismissedCookie', () => {
+  it('detects the dismissed cookie cleanly across cookie strings', () => {
+    expect(hasMagicDismissedCookie('')).toBe(false);
+    expect(hasMagicDismissedCookie(`${MAGIC_DISMISSED_COOKIE}=0`)).toBe(false);
+    expect(hasMagicDismissedCookie(`other=1; ${MAGIC_DISMISSED_COOKIE}=1; theme=dark`)).toBe(true);
+    expect(hasMagicDismissedCookie(`${MAGIC_DISMISSED_COOKIE}=1`)).toBe(true);
+  });
+});
+
+describe('worker POST /api/magic-search', () => {
+  const prodEndpoint = 'https://cogniscient.auspatious.com/api/magic-search';
+  let cacheStore;
+  let originalCaches;
+
+  beforeEach(() => {
+    cacheStore = new Map();
+    originalCaches = globalThis.caches;
+    globalThis.caches = {
+      default: {
+        match: vi.fn(async (req) => cacheStore.get(req.url)?.clone() ?? undefined),
+        put: vi.fn(async (req, res) => { cacheStore.set(req.url, res.clone()); }),
+      },
+    };
+  });
+
+  afterEach(() => {
+    globalThis.caches = originalCaches;
+  });
+
+  function makeEnv(overrides = {}) {
+    return {
+      AI: {
+        run: vi.fn(async () => ({
+          answers: {
+            place: { value: 'Hobart', p_null: 0.01 },
+            date_from: { value: '2026-11-01', p_null: 0.05 },
+            date_to: { value: '2026-11-30', p_null: 0.05 },
+            max_cloud_cover: { value: 10, p_null: 0.08 },
+            visualisation_hint: { value: 'NDVI', p_null: 0.04 },
+          },
+        })),
+      },
+      MAGIC_IP_LIMITER: { limit: vi.fn(async () => ({ success: true })) },
+      MAGIC_GLOBAL_LIMITER: { limit: vi.fn(async () => ({ success: true })) },
+      ASSETS: { fetch: vi.fn() },
+      ...overrides,
+    };
+  }
+
+  function makeCtx() {
+    const pending = [];
+    return {
+      waitUntil: (p) => pending.push(p),
+      flush: () => Promise.all(pending),
+    };
+  }
+
+  it('rejects non-POST methods with 405 and disallowed origins with 403', async () => {
+    const env = makeEnv();
+    const ctx = makeCtx();
+
+    const getRes = await worker.fetch(makeReq(prodEndpoint, { method: 'GET', origin: 'https://cogniscient.auspatious.com' }), env, ctx);
+    expect(getRes.status).toBe(405);
+
+    const badOriginRes = await worker.fetch(makeReq(prodEndpoint, { origin: 'https://evil.example', body: { query: 'Hobart' } }), env, ctx);
+    expect(badOriginRes.status).toBe(403);
+    expect(badOriginRes.headers.get('access-control-allow-origin')).toBeNull();
+    expect(env.AI.run).not.toHaveBeenCalled();
+  });
+
+  it('enforces per-IP and global rate limits with 429 before calling AI', async () => {
+    const ctx = makeCtx();
+
+    const ipLimitedEnv = makeEnv({ MAGIC_IP_LIMITER: { limit: vi.fn(async () => ({ success: false })) } });
+    const res1 = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'same-origin',
+      body: { query: 'Hobart' },
+    }), ipLimitedEnv, ctx);
+    expect(res1.status).toBe(429);
+    expect(ipLimitedEnv.AI.run).not.toHaveBeenCalled();
+
+    const globalLimitedEnv = makeEnv({ MAGIC_GLOBAL_LIMITER: { limit: vi.fn(async () => ({ success: false })) } });
+    const res2 = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'same-origin',
+      body: { query: 'Hobart' },
+    }), globalLimitedEnv, ctx);
+    expect(res2.status).toBe(429);
+    expect(globalLimitedEnv.AI.run).not.toHaveBeenCalled();
+  });
+
+  it('validates empty and overly long queries with 400', async () => {
+    const env = makeEnv();
+    const ctx = makeCtx();
+
+    const emptyRes = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      body: { query: '   ' },
+    }), env, ctx);
+    expect(emptyRes.status).toBe(400);
+
+    const longRes = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      body: { query: 'a'.repeat(MAX_MAGIC_QUERY_LEN + 1) },
+    }), env, ctx);
+    expect(longRes.status).toBe(400);
+  });
+
+  it('runs Clairic, returns parsed intent, and serves repeat queries from edge cache', async () => {
+    const env = makeEnv();
+    const ctx = makeCtx();
+
+    const res1 = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'same-origin',
+      body: { query: 'Clear NDVI of Hobart last month', today: '2026-12-04' },
+    }), env, ctx);
+    await ctx.flush();
+
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get('x-magic-cache')).toBe('MISS');
+    expect(res1.headers.get('access-control-allow-origin')).toBeNull();
+    expect(await res1.json()).toEqual({
+      place: 'Hobart',
+      dateFrom: '2026-11-01',
+      dateTo: '2026-11-30',
+      cloudCoverMax: 10,
+      preset: 'ndvi',
+    });
+    expect(env.AI.run).toHaveBeenCalledTimes(1);
+    expect(env.AI.run.mock.calls[0][0]).toBe(CLAIRIC_MODEL);
+
+    // Repeat with different casing/spacing -> edge cache HIT, no second AI call.
+    const res2 = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'same-origin',
+      body: { query: '  clear   ndvi of hobart last month ', today: '2026-12-04' },
+    }), env, ctx);
+    expect(res2.status).toBe(200);
+    expect(res2.headers.get('x-magic-cache')).toBe('HIT');
+    expect(env.AI.run).toHaveBeenCalledTimes(1);
+  });
+});

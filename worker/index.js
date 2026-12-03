@@ -10,6 +10,13 @@
 
 import { parseOgRequest, buildOgMeta, renderOgJpeg, isCrawlerUserAgent } from './og.js';
 import { placeLabel } from '../src/geocode.js';
+import {
+  CLAIRIC_MODEL,
+  MAX_MAGIC_QUERY_LEN,
+  isAllowedMagicOrigin,
+  buildClairicPayload,
+  parseClairicResponse,
+} from '../src/magic.js';
 
 function escapeAttr(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
@@ -109,9 +116,120 @@ async function cachedPlaceLabel(origin, bbox, ctx) {
   return label;
 }
 
+function jsonResponse(body, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    },
+  });
+}
+
+async function handleMagicSearch(request, url, env, ctx) {
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Method Not Allowed' }, 405);
+  }
+  if (!isAllowedMagicOrigin(request, url)) {
+    return jsonResponse({ error: 'Origin not allowed' }, 403);
+  }
+
+  // Per-IP and global rate limits protect Workers AI spend from abuse.
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  if (env.MAGIC_IP_LIMITER) {
+    const { success } = await env.MAGIC_IP_LIMITER.limit({ key: `ip:${ip}` });
+    if (!success) {
+      return jsonResponse({ error: 'Too many searches — please wait a moment and try again.' }, 429);
+    }
+  }
+  if (env.MAGIC_GLOBAL_LIMITER) {
+    const { success } = await env.MAGIC_GLOBAL_LIMITER.limit({ key: 'magic-global' });
+    if (!success) {
+      return jsonResponse({ error: 'Magic search is busy right now — please try again shortly.' }, 429);
+    }
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+  }
+
+  const query = typeof body?.query === 'string' ? body.query.trim() : '';
+  if (!query) {
+    return jsonResponse({ error: 'Please describe what you want to see.' }, 400);
+  }
+  if (query.length > MAX_MAGIC_QUERY_LEN) {
+    return jsonResponse({ error: `Search is too long (max ${MAX_MAGIC_QUERY_LEN} characters).` }, 400);
+  }
+
+  const serverToday = new Date().toISOString().slice(0, 10);
+  const today = typeof body?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.today)
+    ? body.today
+    : serverToday;
+
+  // Edge-cache normalized (today, query) responses for 1 hour so example chips
+  // and repeated queries incur zero Workers AI calls.
+  const norm = query.toLowerCase().replace(/\s+/g, ' ');
+  const cache = caches.default;
+  const cacheKey = new Request(
+    `${url.origin}/__magic_cache?today=${encodeURIComponent(today)}&q=${encodeURIComponent(norm)}`,
+    { method: 'GET' },
+  );
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    return new Response(cached.body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Magic-Cache': 'HIT',
+      },
+    });
+  }
+
+  if (!env.AI) {
+    return jsonResponse({ error: 'Magic search AI binding is not configured on this server.' }, 503);
+  }
+
+  try {
+    const payload = buildClairicPayload(query, today);
+    const aiRes = await env.AI.run(CLAIRIC_MODEL, payload);
+    const intent = parseClairicResponse(aiRes, today, query);
+    const json = JSON.stringify(intent);
+
+    const cacheEntry = new Response(json, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      },
+    });
+    ctx.waitUntil(cache.put(cacheKey, cacheEntry));
+
+    return new Response(json, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Magic-Cache': 'MISS',
+      },
+    });
+  } catch (err) {
+    console.error('Magic search Clairic error:', err);
+    return jsonResponse({ error: 'Magic search had trouble understanding that — try rephrasing or search manually.' }, 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    if (url.pathname === '/api/magic-search') {
+      return handleMagicSearch(request, url, env, ctx);
+    }
 
     if (url.pathname === '/og.jpg') {
       return handleOgImage(request, url, ctx);

@@ -1,7 +1,7 @@
 import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
-import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl, addScaleControl } from './map.js';
+import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl, addScaleControl, jumpToWithVfx } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
@@ -11,16 +11,18 @@ import { buildCloudFields } from './cloud-fields.js';
 import { groupByDay } from './mosaic.js';
 import { streamComposite, fetchSclGrid, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlobAsync } from './export.js';
 import { outputSize } from './overviews.js';
-import { placeLabel, placeName } from './geocode.js';
+import { placeLabel, placeName, searchPlaces } from './geocode.js';
 import { renderPlaceSearch } from './ui/place-search.js';
 import { renderAreaPanel } from './ui/area-panel.js';
 import { renderItemsPanel } from './ui/items-panel.js';
-import { renderVisualisePanel } from './ui/visualise-panel.js';
+import { renderVisualisePanel, applyPreset } from './ui/visualise-panel.js';
 import { renderSharePanel } from './ui/share-panel.js';
 import { renderStatusPanel } from './ui/status-panel.js';
 import { createMobileSheet } from './ui/mobile-sheet.js';
 import { createTopTray } from './ui/top-tray.js';
+import { createMagicSearch, SPARKLE_ICON } from './ui/magic-search.js';
 import { computeInsetBbox } from './view-bbox.js';
+import { pickBestDay, fitBoxUnderLimit } from './magic.js';
 import { buildStacProvenance } from './stac-provenance.js';
 import { log, onLog } from './log.js';
 import { parseParams, buildParams, urlStateToPatch } from './url-state.js';
@@ -269,7 +271,7 @@ function syncSheetContext() {
 }
 
 let searchFocused = false;
-const TRAY_NOTIFY_RE = /^(Preview ready\.|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
+const TRAY_NOTIFY_RE = /^(Preview ready\.|Magic:|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
 onLog((cls, msg) => {
   if (searchFocused && cls !== 'err') return;
   if (cls === 'err' || cls === 'warn' || TRAY_NOTIFY_RE.test(msg)) {
@@ -336,6 +338,13 @@ const placeSearch = renderPlaceSearch(document.getElementById('map-search'), {
   },
 });
 subscribe((s) => placeSearch.setCompact(!!s.drawnBbox));
+
+const magicSearch = createMagicSearch({ onSearch: runMagicSearch });
+const magicBtn = document.getElementById('magic-btn');
+if (magicBtn) {
+  magicBtn.innerHTML = SPARKLE_ICON;
+  magicBtn.addEventListener('click', () => magicSearch.open());
+}
 renderAreaPanel(document.getElementById('panel-where'), {
   onDraw: () => {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
@@ -374,6 +383,8 @@ map.on('load', () => {
     draw.setBbox(urlState.bbox);
     onDrawnBbox({ bbox: urlState.bbox, fromRestore: true });
     if (urlState.selectedDatetime) set({ selectedDay: urlState.selectedDatetime });
+  } else if (!urlState.selectedDatetime && magicSearch.shouldAutoOpen()) {
+    magicSearch.open({ focus: !mobileSheet.isMobile() });
   }
   runSearch();
 });
@@ -430,6 +441,134 @@ function applyCloudFilter(maxCloud) {
   const itemsByDay = groupByDay(items, state.drawnBbox);
   set({ cloudCoverMax: maxCloud, items, itemsByDay });
   syncFootprints();
+}
+
+async function runMagicSearch(query, { onStatus } = {}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const res = await fetch('/api/magic-search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, today }),
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new Error(data?.error || 'Magic search is unavailable right now.');
+  }
+
+  // Apply extracted timeframe, cloud limit, and visualisation preset.
+  const patch = {};
+  if (data.dateFrom) patch.dateFrom = data.dateFrom;
+  if (data.dateTo) patch.dateTo = data.dateTo;
+  if (typeof data.cloudCoverMax === 'number') patch.cloudCoverMax = data.cloudCoverMax;
+  if (Object.keys(patch).length) set(patch);
+  if (data.preset) applyPreset(data.preset);
+
+  let targetBox = null;
+  let chosenLabel = data.place || '';
+  if (data.place) {
+    onStatus?.(`Finding ${data.place}…`);
+    const found = await searchPlaces(data.place);
+    if (!found.length) {
+      throw new Error(`Couldn't find "${data.place}". Try a nearby city or landmark.`);
+    }
+    chosenLabel = found[0].title || found[0].label || data.place;
+    targetBox = fitBoxUnderLimit(found[0].bbox);
+  } else if (state.drawnBbox) {
+    targetBox = state.drawnBbox;
+  } else if (map.getZoom() >= state.minSearchZoom) {
+    const rect = map.getContainer().getBoundingClientRect();
+    targetBox = computeInsetBbox({
+      width: rect.width,
+      height: rect.height,
+      topInset: mobileSheet.getTopInsetForView(),
+      bottomInset: mobileSheet.getBottomInsetForView(),
+      fraction: 0.7,
+      unproject: (pt) => map.unproject(pt),
+    });
+  } else {
+    throw new Error('Mention a place (like "Hobart" or "Barossa Valley") or zoom in first.');
+  }
+
+  onStatus?.(`Framing ${chosenLabel || 'area'}…`);
+  const padding = mobileSheet.getFitBoundsPadding();
+  const bounds = [[targetBox[0], targetBox[1]], [targetBox[2], targetBox[3]]];
+  const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14 });
+  if (!camera || !jumpToWithVfx(map, camera)) {
+    map.fitBounds(bounds, { padding, maxZoom: 14 });
+  }
+
+  draw.setBbox(targetBox);
+  onDrawnBbox({ bbox: targetBox, fromRestore: true });
+  if (mobileSheet.isMobile()) mobileSheet.setState('peek');
+
+  onStatus?.('Finding clearest 100% cover image…');
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  const controller = new AbortController();
+  searchAbort = controller;
+
+  const allItems = await searchItems({
+    bbox: targetBox,
+    dateFrom: state.dateFrom,
+    dateTo: state.dateTo,
+    collection: state.collection,
+    signal: controller.signal,
+  });
+  if (controller.signal.aborted) return false;
+
+  let effectiveCloud = state.cloudCoverMax;
+  let items = filterItemsByCloud(allItems, effectiveCloud);
+  let itemsByDay = groupByDay(items, targetBox);
+  let picked = pickBestDay(itemsByDay);
+
+  // If the requested cloud limit excluded every 100%-cover day, relax to the
+  // clearest 100%-cover day in the date window so the user still gets an image.
+  if ((!picked || !picked.isFullCover) && effectiveCloud < 100 && allItems.length) {
+    const allByDay = groupByDay(allItems, targetBox);
+    const fallback = pickBestDay(allByDay);
+    if (fallback && (!picked || (fallback.isFullCover && !picked.isFullCover))) {
+      const neededCloud = typeof fallback.group.meanCloud === 'number'
+        ? Math.min(100, Math.ceil(fallback.group.meanCloud))
+        : 100;
+      effectiveCloud = Math.max(effectiveCloud, neededCloud);
+      items = filterItemsByCloud(allItems, effectiveCloud);
+      itemsByDay = groupByDay(items, targetBox);
+      picked = pickBestDay(itemsByDay);
+    }
+  }
+
+  set({ cloudCoverMax: effectiveCloud, allItems, items, itemsByDay });
+  syncFootprints();
+
+  if (!picked) {
+    log.warn(`Magic: No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${state.dateFrom} to ${state.dateTo}).`);
+    if (mobileSheet.isMobile()) {
+      mobileSheet.setTab('when');
+      mobileSheet.setState('half');
+    }
+    return true;
+  }
+
+  const best = picked.group;
+  selectDay(best.day);
+
+  const cloudStr = best.meanCloud == null ? '' : `${best.meanCloud.toFixed(0)}% cloud`;
+  const coverStr = best.coverage == null ? '' : `${best.coverage.toFixed(0)}% cover`;
+  const presetPart = data.preset && data.preset !== 'true-color' ? data.preset.toUpperCase() : '';
+  const summary = [
+    chosenLabel || 'Area',
+    best.day,
+    [cloudStr, coverStr].filter(Boolean).join(', '),
+    presetPart,
+  ].filter(Boolean).join(' · ');
+  log.ok(`Magic: ${summary}`);
+  return true;
 }
 
 function syncFootprints() {

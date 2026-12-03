@@ -47,7 +47,7 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
 
   // Single date-range picker — disableMobile keeps range selection working on
   // iOS/Android, and appendTo: document.body avoids clipping in the sheet.
-  flatpickr(el.querySelector('#date-range'), {
+  const datePicker = flatpickr(el.querySelector('#date-range'), {
     mode: 'range',
     dateFormat: 'Y-m-d',
     defaultDate: [state.dateFrom, state.dateTo],
@@ -81,6 +81,7 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
   const expandedDays = new Set();
   let lastGroups = null;
   let lastPaintKey = null;
+  let lastDateKey = `${state.dateFrom}|${state.dateTo}`;
 
   function paint() {
     const bbox = state.drawnBbox;
@@ -90,6 +91,13 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
     const zoomedIn = map.getZoom() >= state.minSearchZoom;
     const hasUnfiltered = state.allItems.length > 0;
     const redrawAvailable = !!(selected && !loading.active && isRedrawAvailable?.());
+
+    // Keep date picker synced when updated externally (e.g. Magic Search).
+    const dateKey = `${state.dateFrom}|${state.dateTo}`;
+    if (dateKey !== lastDateKey) {
+      lastDateKey = dateKey;
+      datePicker.setDate([state.dateFrom, state.dateTo], false);
+    }
 
     // Keep cloud slider synced if restored externally (never tug while focused).
     if (document.activeElement !== cloud && Number(cloud.value) !== state.cloudCoverMax) {

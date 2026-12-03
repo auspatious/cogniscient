@@ -60,7 +60,7 @@ function bandOptions(selected) {
   return BANDS.map((b) => `<option value="${b.key}" ${selected === b.key ? 'selected' : ''}>${b.label}</option>`).join('');
 }
 
-function applyPreset(id) {
+export function applyPreset(id) {
   const preset = PRESETS.find((p) => p.id === id);
   if (!preset || preset.mode === null) {
     set({ preset: id }); // 'custom': label only, leaves bands/mode/viz untouched
@@ -220,7 +220,16 @@ export function renderVisualisePanel(el) {
   // handler above, since that's the sole place vizMode/bands/colormap
   // change from.
   let last = { ...state.viz };
+  let lastPreset = state.preset;
+  let lastVizMode = state.vizMode;
   subscribe((s) => {
+    if (s.preset !== lastPreset || s.vizMode !== lastVizMode) {
+      lastPreset = s.preset;
+      lastVizMode = s.vizMode;
+      last = { ...s.viz };
+      build();
+      return;
+    }
     for (const key of VIZ_KEYS) {
       if (s.viz[key] === last[key]) continue;
       last[key] = s.viz[key];
