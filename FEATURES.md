@@ -365,7 +365,9 @@ behaviour should update this file in the same commit. No drift!
   every row up/down each time a fetch started or finished.
 - Auspatious brand theme: Space Grotesk headings (uppercase, wide
   tracking), Inclusive Sans body, ausblue #194bfd accent, gold #fbc27b
-  secondary, #232323 dark panels, rounded corners, Auspatious favicon.
+  secondary, #232323 dark panels, rounded corners, and a Cogniscient
+  COG-tile hex favicon in the Auspatious palette (`#2B5CB5`, `#17248C`,
+  `#BD7248`, `#FBC27B`).
 - Header: app name "Cogniscient", tagline, "Built with ❤️ by Auspatious"
   link, and a link to GitHub issues.
 - **Mobile & touch support** (`<= 768px`, `mobile-sheet.js` + `style.css`):
