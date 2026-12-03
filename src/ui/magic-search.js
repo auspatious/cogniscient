@@ -4,8 +4,27 @@
  */
 
 export const MAGIC_DISMISSED_COOKIE = 'cogniscient_magic_dismissed';
+export const MAGIC_FEEDBACK_EMAIL = 'cogniscient@auspatious.com';
 
 export const SPARKLE_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 3v4M21 5h-4M5 17v3M6.5 18.5h-3"/></svg>`;
+
+const FEEDBACK_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="m22 7-10 6L2 7"/></svg>`;
+
+export function buildMagicFeedbackHref({ query = '', status = '' } = {}) {
+  const lines = [];
+  const q = query.trim();
+  const s = status.trim();
+  if (q) lines.push(`Search: ${q}`);
+  if (s) lines.push(`Status: ${s}`);
+  if (lines.length) lines.push('');
+  lines.push('What happened / what did you expect to see?');
+  lines.push('');
+  const params = new URLSearchParams({
+    subject: 'Cogniscient Magic Search feedback',
+    body: lines.join('\n'),
+  });
+  return `mailto:${MAGIC_FEEDBACK_EMAIL}?${params.toString().replace(/\+/g, '%20')}`;
+}
 
 const EXAMPLES = [
   'Clear view of Hobart last month',
@@ -41,9 +60,12 @@ export function createMagicSearch({ onSearch }) {
           <span class="magic-badge" aria-hidden="true">${SPARKLE_ICON}</span>
           <h2 id="magic-title">Magic Search</h2>
         </div>
-        <button type="button" id="magic-close" class="magic-close" aria-label="Close">×</button>
+        <div class="magic-head-actions">
+          <a id="magic-feedback" class="magic-feedback" href="${buildMagicFeedbackHref()}" title="Email feedback about Magic Search">${FEEDBACK_ICON}<span>Feedback</span></a>
+          <button type="button" id="magic-close" class="magic-close" aria-label="Close">×</button>
+        </div>
       </div>
-      <p class="magic-sub">Describe a place, timeframe, or band index — Cogniscient will frame it and load the clearest 100% cover image.</p>
+      <p class="magic-sub">Describe a place, time and analysis and Cogniscient will frame it and load the clearest view.</p>
       <form id="magic-form" class="magic-form">
         <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="e.g. Cloud-free burn scar near Hobart last February" aria-label="Describe what you want to see" />
         <button type="submit" id="magic-submit">Search</button>
@@ -70,10 +92,20 @@ export function createMagicSearch({ onSearch }) {
   const dontShow = backdrop.querySelector('#magic-dont-show');
   const skipBtn = backdrop.querySelector('#magic-skip');
   const closeBtn = backdrop.querySelector('#magic-close');
+  const feedbackLink = backdrop.querySelector('#magic-feedback');
   const chips = backdrop.querySelectorAll('.magic-chip');
 
   let busy = false;
   let openState = false;
+  let lastQuery = '';
+  let lastStatus = '';
+
+  function syncFeedbackLink() {
+    feedbackLink.href = buildMagicFeedbackHref({
+      query: input.value.trim() || lastQuery,
+      status: lastStatus,
+    });
+  }
 
   function persistPreference() {
     if (dontShow.checked) {
@@ -82,6 +114,8 @@ export function createMagicSearch({ onSearch }) {
   }
 
   function setStatus(message, tone = 'info') {
+    lastStatus = message || '';
+    syncFeedbackLink();
     if (!message) {
       statusEl.hidden = true;
       statusEl.textContent = '';
@@ -126,6 +160,7 @@ export function createMagicSearch({ onSearch }) {
   async function runQuery(raw) {
     const query = raw.trim();
     if (!query || busy) return;
+    lastQuery = query;
     persistPreference();
     setBusy(true);
     setStatus('Understanding your search…', 'info');
@@ -145,6 +180,7 @@ export function createMagicSearch({ onSearch }) {
     }
   }
 
+  input.addEventListener('input', syncFeedbackLink);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     runQuery(input.value);

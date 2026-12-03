@@ -467,7 +467,7 @@ async function runMagicSearch(query, { onStatus } = {}) {
   if (data.dateTo) patch.dateTo = data.dateTo;
   if (typeof data.cloudCoverMax === 'number') patch.cloudCoverMax = data.cloudCoverMax;
   if (Object.keys(patch).length) set(patch);
-  if (data.preset) applyPreset(data.preset);
+  applyPreset(data.preset || 'true-color');
 
   let targetBox = null;
   let chosenLabel = data.place || '';

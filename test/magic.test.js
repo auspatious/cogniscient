@@ -10,7 +10,12 @@ import {
   pickBestDay,
   fitBoxUnderLimit,
 } from '../src/magic.js';
-import { MAGIC_DISMISSED_COOKIE, hasMagicDismissedCookie } from '../src/ui/magic-search.js';
+import {
+  MAGIC_DISMISSED_COOKIE,
+  MAGIC_FEEDBACK_EMAIL,
+  hasMagicDismissedCookie,
+  buildMagicFeedbackHref,
+} from '../src/ui/magic-search.js';
 import worker from '../worker/index.js';
 
 function makeReq(url, { method = 'POST', origin, secFetchSite, ip = '203.0.113.5', body } = {}) {
@@ -104,7 +109,7 @@ describe('mapPresetHint', () => {
 });
 
 describe('parseClairicResponse', () => {
-  it('extracts confident fields and ignores null-probable fields (p_null >= 0.5)', () => {
+  it('extracts confident fields, ignores null-probable fields, and defaults preset to true-color RGB', () => {
     const res = {
       answers: {
         place: { value: '  Barossa Valley  ', p_null: 0.02 },
@@ -120,7 +125,7 @@ describe('parseClairicResponse', () => {
       dateFrom: '2026-11-01',
       dateTo: '2026-11-30',
       cloudCoverMax: 15,
-      preset: null,
+      preset: 'true-color',
     });
   });
 
@@ -238,6 +243,22 @@ describe('hasMagicDismissedCookie', () => {
     expect(hasMagicDismissedCookie(`${MAGIC_DISMISSED_COOKIE}=0`)).toBe(false);
     expect(hasMagicDismissedCookie(`other=1; ${MAGIC_DISMISSED_COOKIE}=1; theme=dark`)).toBe(true);
     expect(hasMagicDismissedCookie(`${MAGIC_DISMISSED_COOKIE}=1`)).toBe(true);
+  });
+});
+
+describe('buildMagicFeedbackHref', () => {
+  it('builds a mailto link to cogniscient@auspatious.com with optional query and status', () => {
+    const bare = buildMagicFeedbackHref();
+    expect(bare).toContain(`mailto:${MAGIC_FEEDBACK_EMAIL}?`);
+    expect(bare).toContain('subject=Cogniscient%20Magic%20Search%20feedback');
+    expect(bare).not.toContain('Search%3A');
+
+    const withContext = buildMagicFeedbackHref({
+      query: 'Clear Hobart last month',
+      status: 'Magic search failed',
+    });
+    expect(withContext).toContain('Search%3A%20Clear%20Hobart%20last%20month');
+    expect(withContext).toContain('Status%3A%20Magic%20search%20failed');
   });
 });
 

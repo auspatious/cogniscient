@@ -32,17 +32,20 @@ behaviour should update this file in the same commit. No drift!
      (`src/magic.js` + `src/ui/magic-search.js`). On fresh visits (when the
      URL has no `bbox`/`datetime` and the `cogniscient_magic_dismissed=1`
      cookie is not set), the modal opens automatically with clickable
-     example chips, a **"Don't show this again"** checkbox (saved in a
-     1-year `SameSite=Lax` cookie), and a **"Let me do it myself"** button.
-     A warm-gold sparkle button (`#magic-btn`) tucked right beside the
-     top-left Place search reopens Magic Search anytime regardless of the
-     cookie. Submitting a query extracts place, timeframe, cloud cover cap,
-     and spectral preset (`NDVI`, `NBR`, `MNDWI`, etc.), visibly applies
-     those settings to the **When** and **What** controls, geocodes the
-     place, frames an export box safely under `HARD_LIMIT_KM2`
-     (`fitBoxUnderLimit()`), jumps there, searches STAC, and automatically
-     loads the clearest 100%-coverage image (`pickBestDay()`, relaxing the
-     cloud cap if needed to find a full-cover day).
+     example chips, a **Feedback** link (`mailto:cogniscient@auspatious.com`,
+     pre-filled with the active search query and status/error), a **"Don't
+     show this again"** checkbox (saved in a 1-year `SameSite=Lax` cookie),
+     and a **"Let me do it myself"** button. A warm-gold sparkle button
+     (`#magic-btn`) tucked right beside the top-left Place search reopens
+     Magic Search anytime regardless of the cookie. Submitting a query
+     extracts place, timeframe, cloud cover cap, and spectral preset
+     (`NDVI`, `NBR`, `MNDWI`, etc., defaulting to True colour RGB when no
+     analysis is specified), visibly applies those settings to the **When**
+     and **What** controls, geocodes the place, frames an export box safely
+     under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there, searches
+     STAC, and automatically loads the clearest 100%-coverage image
+     (`pickBestDay()`, relaxing the cloud cap if needed to find a
+     full-cover day).
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
    Escape or the top info tray's Cancel button aborts without clearing an

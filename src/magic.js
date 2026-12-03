@@ -146,7 +146,7 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   }
 
   const rawHint = acceptedValue(answers.visualisation_hint);
-  const preset = mapPresetHint(rawHint) ?? mapPresetHint(fallbackQuery);
+  const preset = mapPresetHint(rawHint) ?? mapPresetHint(fallbackQuery) ?? 'true-color';
 
   return { place, dateFrom, dateTo, cloudCoverMax, preset };
 }

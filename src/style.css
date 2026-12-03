@@ -1137,6 +1137,33 @@ button:disabled {
   gap: 12px;
 }
 
+.magic-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.magic-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.magic-feedback:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(25, 75, 253, 0.16);
+}
+
 .magic-title-wrap {
   display: flex;
   align-items: center;
