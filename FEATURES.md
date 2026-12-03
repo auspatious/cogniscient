@@ -50,7 +50,10 @@ behaviour should update this file in the same commit. No drift!
      searches STAC, and automatically loads the clearest 100%-coverage
      image (`pickBestDay()`, preferring the newest qualifying day for
      "most recent" queries and relaxing the cloud cap if needed to find a
-     full-cover day).
+     full-cover day). All fallible steps (Clairic parsing, geocoding, STAC
+     search, and scene availability) complete before any map, box, filter,
+     or preview state is mutated, so failed searches leave the current view
+     completely untouched.
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
    Escape or the top info tray's Cancel button aborts without clearing an

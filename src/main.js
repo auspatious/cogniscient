@@ -472,15 +472,15 @@ async function runMagicSearch(query, { onStatus } = {}) {
       throw new Error(data?.error || 'Magic search is unavailable right now.');
     }
 
-    // Apply extracted timeframe, cloud limit, and visualisation preset,
-    // resetting omitted filters back to defaults so a prior search never sticks.
+    // Compute target filters locally — do not mutate app state, map, box, or
+    // preview until geocoding, STAC search, and day selection all succeed.
     const defaults = defaultDateRange();
-    set({
-      dateFrom: data.dateFrom || defaults.dateFrom,
-      dateTo: data.dateTo || defaults.dateTo,
-      cloudCoverMax: typeof data.cloudCoverMax === 'number' ? data.cloudCoverMax : DEFAULT_STATE.cloudCoverMax,
-    });
-    applyPreset(data.preset || 'true-color');
+    const nextDateFrom = data.dateFrom || defaults.dateFrom;
+    const nextDateTo = data.dateTo || defaults.dateTo;
+    const nextPreset = data.preset || 'true-color';
+    let effectiveCloud = typeof data.cloudCoverMax === 'number'
+      ? data.cloudCoverMax
+      : DEFAULT_STATE.cloudCoverMax;
 
     let targetBox = null;
     let chosenLabel = data.place || '';
@@ -512,30 +512,17 @@ async function runMagicSearch(query, { onStatus } = {}) {
       throw new Error('Mention a place (like "Hobart" or "Barossa Valley") or zoom in first.');
     }
 
-    onStatus?.(`Framing ${chosenLabel || 'area'}…`);
-    const padding = mobileSheet.getFitBoundsPadding();
-    const bounds = [[targetBox[0], targetBox[1]], [targetBox[2], targetBox[3]]];
-    const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14 });
-    if (!camera || !jumpToWithVfx(map, camera)) {
-      map.fitBounds(bounds, { padding, maxZoom: 14 });
-    }
-
-    draw.setBbox(targetBox);
-    onDrawnBbox({ bbox: targetBox, fromRestore: true });
-    if (mobileSheet.isMobile()) mobileSheet.setState('peek');
-
-    onStatus?.('Finding clearest 100% cover image…');
+    onStatus?.(`Finding clearest view of ${chosenLabel || 'area'}…`);
     const allItems = await searchItems({
       bbox: targetBox,
-      dateFrom: state.dateFrom,
-      dateTo: state.dateTo,
+      dateFrom: nextDateFrom,
+      dateTo: nextDateTo,
       collection: state.collection,
       signal: controller.signal,
     });
     if (controller.signal.aborted) return false;
 
     const pickOpts = { preferRecent: !!data.preferRecent };
-    let effectiveCloud = state.cloudCoverMax;
     let items = filterItemsByCloud(allItems, effectiveCloud);
     let itemsByDay = groupByDay(items, targetBox);
     let picked = pickBestDay(itemsByDay, pickOpts);
@@ -556,24 +543,38 @@ async function runMagicSearch(query, { onStatus } = {}) {
       }
     }
 
-    set({ cloudCoverMax: effectiveCloud, allItems, items, itemsByDay });
-    syncFootprints();
-
     if (!picked) {
-      log.warn(`Magic: No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${state.dateFrom} to ${state.dateTo}).`);
-      if (mobileSheet.isMobile()) {
-        mobileSheet.setTab('when');
-        mobileSheet.setState('half');
-      }
-      return true;
+      throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
     }
+
+    // Everything succeeded — commit filters, preset, map camera, box, and day atomically.
+    set({
+      dateFrom: nextDateFrom,
+      dateTo: nextDateTo,
+      cloudCoverMax: effectiveCloud,
+    });
+    applyPreset(nextPreset);
+
+    const padding = mobileSheet.getFitBoundsPadding();
+    const bounds = [[targetBox[0], targetBox[1]], [targetBox[2], targetBox[3]]];
+    const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14 });
+    if (!camera || !jumpToWithVfx(map, camera)) {
+      map.fitBounds(bounds, { padding, maxZoom: 14 });
+    }
+
+    draw.setBbox(targetBox);
+    onDrawnBbox({ bbox: targetBox, fromRestore: true });
+    if (mobileSheet.isMobile()) mobileSheet.setState('peek');
+
+    set({ allItems, items, itemsByDay });
+    syncFootprints();
 
     const best = picked.group;
     selectDay(best.day);
 
     const cloudStr = best.meanCloud == null ? '' : `${best.meanCloud.toFixed(0)}% cloud`;
     const coverStr = best.coverage == null ? '' : `${best.coverage.toFixed(0)}% cover`;
-    const presetPart = data.preset && data.preset !== 'true-color' ? data.preset.toUpperCase() : '';
+    const presetPart = nextPreset !== 'true-color' ? nextPreset.toUpperCase() : '';
     const summary = [
       chosenLabel || 'Area',
       best.day,
