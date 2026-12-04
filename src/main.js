@@ -543,11 +543,9 @@ async function runMagicSearch(query, { onStatus } = {}) {
     let picked = null;
 
     if (spanDays > 60) {
-      // Wide timeframe (e.g. "last year"): scan low-cloud scenes first (<= 20%
-      // cloud, paginated at 100 items/page to stay safely under Earth Search's
-      // Lambda payload cap) so clear 100%-cover days across the entire period
-      // surface quickly; fall back to the full cloud cap if no full-cover day
-      // appears in the clear-sky pass.
+      // Wide timeframe (e.g. a full year): run one fast clear-sky call (<= 20%
+      // cloud, limit 100 so we stay safely under Earth Search's Lambda cap) and
+      // fall back to one unfiltered call only if no 100%-cover day is found.
       const clearCap = Math.min(nextCloudCoverMax, 20);
       allItems = await searchItems({
         bbox: targetBox,
@@ -556,11 +554,6 @@ async function runMagicSearch(query, { onStatus } = {}) {
         cloudCoverMax: clearCap,
         collection: state.collection,
         limit: 100,
-        maxPages: 4,
-        stopWhen: (cand) => {
-          const p = evaluateItems(cand).picked;
-          return Boolean(p?.isFullCover && (p.group.meanCloud ?? 100) <= 1);
-        },
         signal: controller.signal,
       });
       if (controller.signal.aborted) return false;
@@ -575,7 +568,6 @@ async function runMagicSearch(query, { onStatus } = {}) {
           cloudCoverMax: nextCloudCoverMax < 100 ? nextCloudCoverMax : undefined,
           collection: state.collection,
           limit: 100,
-          maxPages: 3,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return false;
@@ -598,7 +590,6 @@ async function runMagicSearch(query, { onStatus } = {}) {
         dateTo: nextDateTo,
         collection: state.collection,
         limit: 100,
-        maxPages: 2,
         signal: controller.signal,
       });
       if (controller.signal.aborted) return false;

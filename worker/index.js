@@ -11,11 +11,11 @@
 import { parseOgRequest, buildOgMeta, renderOgJpeg, isCrawlerUserAgent } from './og.js';
 import { placeLabel } from '../src/geocode.js';
 import {
-  MAGIC_AI_MODEL,
+  CLAIRIC_MODEL,
   MAX_MAGIC_QUERY_LEN,
   isAllowedMagicOrigin,
-  buildMagicAiPayload,
-  parseMagicAiResponse,
+  buildClairicPayload,
+  parseClairicResponse,
 } from '../src/magic.js';
 
 function escapeAttr(s) {
@@ -175,7 +175,7 @@ async function handleMagicSearch(request, url, env, ctx) {
   const norm = query.toLowerCase().replace(/\s+/g, ' ');
   const cache = caches.default;
   const cacheKey = new Request(
-    `${url.origin}/__magic_cache?v=4&today=${encodeURIComponent(today)}&q=${encodeURIComponent(norm)}`,
+    `${url.origin}/__magic_cache?v=5&today=${encodeURIComponent(today)}&q=${encodeURIComponent(norm)}`,
     { method: 'GET' },
   );
   const cached = await cache.match(cacheKey);
@@ -195,21 +195,9 @@ async function handleMagicSearch(request, url, env, ctx) {
   }
 
   try {
-    const payload = buildMagicAiPayload(query, today);
-    let intent;
-    try {
-      const aiRes = await env.AI.run(MAGIC_AI_MODEL, payload);
-      intent = parseMagicAiResponse(aiRes, today, query);
-    } catch (firstErr) {
-      // Workers AI JSON Schema mode can occasionally reject or truncate a
-      // response; retry once with plain json_object mode before failing.
-      console.warn('Magic search json_schema attempt failed, retrying json_object:', firstErr);
-      const fallbackRes = await env.AI.run(MAGIC_AI_MODEL, {
-        ...payload,
-        response_format: { type: 'json_object' },
-      });
-      intent = parseMagicAiResponse(fallbackRes, today, query);
-    }
+    const payload = buildClairicPayload(query, today);
+    const aiRes = await env.AI.run(CLAIRIC_MODEL, payload);
+    const intent = parseClairicResponse(aiRes, today, query);
     const json = JSON.stringify(intent);
 
     const cacheEntry = new Response(json, {
@@ -230,7 +218,7 @@ async function handleMagicSearch(request, url, env, ctx) {
       },
     });
   } catch (err) {
-    console.error('Magic search AI error:', err);
+    console.error('Magic search Clairic error:', err);
     return jsonResponse({ error: 'Magic search had trouble understanding that — try rephrasing or search manually.' }, 502);
   }
 }

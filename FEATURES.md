@@ -28,44 +28,42 @@ behaviour should update this file in the same commit. No drift!
      magnifying-glass circle (tap to expand, dismiss to re-collapse; expands
      automatically again if the box is cleared).
    - **Magic Search**: a separate natural-language search modal powered by
-     Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` with
-     JSON Mode) via `POST /api/magic-search` (`src/magic.js` +
-     `src/ui/magic-search.js`). On fresh visits (when the URL has no
-     `bbox`/`datetime` and the `cogniscient_magic_dismissed=1` cookie is not
-     set), the modal opens automatically with an inline clear (`×`) button
-     inside the search input, clickable example chips (including `"Show me
-     the water over San Francisco Bay last year"`), a **Feedback** link
-     (`mailto:cogniscient@auspatious.com`, pre-filled with the active search
-     query and status/error), a **"Don't show this again"** checkbox (saved
-     in a 1-year `SameSite=Lax` cookie), and a **"Let me do it myself"**
-     button. A warm-gold sparkle button (`#magic-btn`) tucked right beside
-     the top-left Place search reopens Magic Search anytime regardless of the
-     cookie. Submitting a query extracts place, timeframe, cloud cover cap,
-     spectral preset (`NDVI`, `NBR`, `MNDWI`, etc., defaulting to True colour
-     RGB when no analysis is specified — explicit index names always take
-     precedence over place-name words like "Bay", "River", or "Harbour"), and
-     optional display stretch (`stretch_min`, `stretch_max`, `gamma`) using
-     structured JSON output anchored to the user's local calendar date so
-     relative and month/year expressions (such as `"last year"`, `"last
-     month"`, or `"October this year"`) resolve cleanly, visibly applies
-     those settings to the **When** and **What** controls (resetting omitted
-     date/cloud filters back to defaults so prior searches never stick),
-     geocodes the place (retrying preposition forms like
+     Cloudflare Workers AI (`@cf/cloudflare/clairic`) via `POST /api/magic-search`
+     (`src/magic.js` + `src/ui/magic-search.js`). On fresh visits (when the
+     URL has no `bbox`/`datetime` and the `cogniscient_magic_dismissed=1`
+     cookie is not set), the modal opens automatically with an inline clear
+     (`×`) button inside the search input, clickable example chips (including
+     `"Show me the water over San Francisco Bay in June 2023"`), a
+     **Feedback** link (`mailto:cogniscient@auspatious.com`, pre-filled with
+     the active search query and status/error), a **"Don't show this again"**
+     checkbox (saved in a 1-year `SameSite=Lax` cookie), and a **"Let me do
+     it myself"** button. A warm-gold sparkle button (`#magic-btn`) tucked
+     right beside the top-left Place search reopens Magic Search anytime
+     regardless of the cookie. Submitting a query extracts place, timeframe,
+     cloud cover cap, spectral preset (`enum` covering `NDVI`, `NBR`,
+     `MNDWI`, etc., defaulting to True colour RGB when no analysis is
+     specified — explicit index names always take precedence over place-name
+     words like "Bay", "River", or "Harbour"), and optional display stretch
+     (`stretch_min`, `stretch_max`, `gamma`) directly via Clairic (passing
+     `reference_date` anchored to the user's local calendar date and using a
+     single `text` field + `enum` preset for fast 2-pass extraction), visibly
+     applies those settings to the **When** and **What** controls (resetting
+     omitted date/cloud filters back to defaults so prior searches never
+     stick), geocodes the place (retrying preposition forms like
      `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box safely
      under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there, searches STAC
-     (paginating at `<= 100` items per page — and for wide ranges over 60
-     days, scanning low-cloud scenes `<= 20%` first with an unfiltered
-     fallback so 100%-cover clear days surface across the whole period — while
-     rejecting wholly pre-Sentinel-2 or future ranges with a clear error),
-     and automatically loads the clearest 100%-coverage image
-     (`pickBestDay()`, strictly prioritising full cover and lowest cloud
-     cover with most-recent tie-break; for wide ranges over 60 days, centers
-     the **When** panel on a ±15-day window around the chosen day inside the
-     requested period via `narrowDateWindow()` so subsequent viewport
-     searches never drop it; explicit dates and cloud percentages are only
-     applied when requested, keeping default 30-day / 100% Max clouds
-     controls untouched otherwise).
-     All fallible steps (AI parsing, geocoding, STAC search, and scene
+     (keeping per-request `limit <= 100` to stay safely under Earth Search's
+     payload cap — using a single `<= 20%` clear-sky pass with an unfiltered
+     fallback for ranges over 60 days — while rejecting wholly pre-Sentinel-2
+     or future ranges with a clear error), and automatically loads the
+     clearest 100%-coverage image (`pickBestDay()`, strictly prioritising
+     full cover and lowest cloud cover with most-recent tie-break; for wide
+     ranges over 60 days, centers the **When** panel on a ±15-day window
+     around the chosen day inside the requested period via
+     `narrowDateWindow()` so subsequent viewport searches never drop it;
+     explicit dates and cloud percentages are only applied when requested,
+     keeping default 30-day / 100% Max clouds controls untouched otherwise).
+     All fallible steps (Clairic parsing, geocoding, STAC search, and scene
      availability) complete before any map, box, filter, or preview state is
      mutated, so failed searches leave the current view completely untouched.
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
@@ -468,10 +466,10 @@ behaviour should update this file in the same commit. No drift!
     Cloudflare edge (`caches.default`). Static assets under `/assets/*`
     bypass the Worker via `run_worker_first: ["/", "/og.jpg", "/api/magic-search"]`.
   - **Magic Search endpoint (`/api/magic-search`)**: calls Cloudflare
-    Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (JSON Mode) via the
-    Worker `AI` binding (no external API keys), locked strictly to same-origin
-    requests from `https://cogniscient.auspatious.com` and Cloudflare preview
-    builds under `https://(*-)image-exporter.alex-e5b.workers.dev` (`Origin` +
+    Workers AI `@cf/cloudflare/clairic` via the Worker `AI` binding (no
+    external API keys), locked strictly to same-origin requests from
+    `https://cogniscient.auspatious.com` and Cloudflare preview builds under
+    `https://(*-)image-exporter.alex-e5b.workers.dev` (`Origin` +
     `Sec-Fetch-Site: same-origin`, localhost allowed only when serving
     locally, no CORS headers), protected by native Workers `ratelimits`
     (per-IP `15 req / 60s` + global circuit breaker `200 req / 60s`), capped
