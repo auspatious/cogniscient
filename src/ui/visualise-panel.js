@@ -1,5 +1,6 @@
 import { state, set, setViz, subscribe, DEFAULT_STATE } from '../state.js';
 import { COLORMAPS } from '../colormap.js';
+import { PRESETS, vizRangesForMode } from '../presets.js';
 
 // Sentinel-2 L2A bands as exposed by Earth Search asset keys.
 const BANDS = [
@@ -18,36 +19,11 @@ const BANDS = [
 ];
 
 const CHANNELS = ['r', 'g', 'b'];
-
-// Common combinations. 'custom' is a no-op marker: it just reflects that
-// the user has hand-edited a band picker away from any of the above.
-const PRESETS = [
-  { id: 'true-color', label: 'True colour (RGB)', mode: 'rgb', bands: { r: 'red', g: 'green', b: 'blue' }, viz: { vmin: 0, vmax: 3000, gamma: 1, colormap: 'gray' } },
-  { id: 'false-color', label: 'False colour (NIR-R-G)', mode: 'rgb', bands: { r: 'nir', g: 'red', b: 'green' }, viz: { vmin: 0, vmax: 3000, gamma: 1, colormap: 'gray' } },
-  { id: 'ndvi', label: 'NDVI (vegetation index)', mode: 'index', indexBands: { a: 'nir', b: 'red' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'rdylgn' } },
-  { id: 'ndbi', label: 'NDBI (built-up index)', mode: 'index', indexBands: { a: 'swir16', b: 'nir' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'rdbu' } },
-  { id: 'mndwi', label: 'MNDWI (water index)', mode: 'index', indexBands: { a: 'green', b: 'swir16' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'rdbu' } },
-  { id: 'ndwi', label: 'NDWI (water index)', mode: 'index', indexBands: { a: 'green', b: 'nir' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'rdbu' } },
-  { id: 'ndmi', label: 'NDMI (vegetation moisture)', mode: 'index', indexBands: { a: 'nir', b: 'swir16' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'brbg' } },
-  { id: 'ndre', label: 'NDRE (red edge / chlorophyll)', mode: 'index', indexBands: { a: 'nir', b: 'rededge1' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'rdylgn' } },
-  { id: 'nbr', label: 'NBR (burn severity)', mode: 'index', indexBands: { a: 'nir', b: 'swir22' }, viz: { vmin: -1, vmax: 1, gamma: 1, colormap: 'rdylgn' } },
-  { id: 'single', label: 'Single band', mode: 'single', singleBand: 'nir', viz: { vmin: 0, vmax: 3000, gamma: 1, colormap: 'gray' } },
-  { id: 'custom', label: 'Custom', mode: null },
-];
-
-// Reflectance DN (rgb/single) and normalized-difference indices (index)
-// live on very different scales, so the vmin/vmax sliders need different
-// ranges depending on vizMode.
-const RANGES = {
-  rgb:    { vmin: [0, 15000, 50], vmax: [0, 15000, 50], gamma: [0.05, 2, 0.05] },
-  single: { vmin: [0, 15000, 50], vmax: [0, 15000, 50], gamma: [0.05, 2, 0.05] },
-  index:  { vmin: [-1, 1, 0.01], vmax: [-1, 1, 0.01], gamma: [0.05, 2, 0.05] },
-};
 const VIZ_KEYS = ['vmin', 'vmax', 'gamma'];
 const VIZ_LABELS = { vmin: 'Min', vmax: 'Max', gamma: 'Gamma' };
 
 function rangesFor(mode) {
-  return RANGES[mode] ?? RANGES.rgb;
+  return vizRangesForMode(mode);
 }
 
 // Minimum gap enforced between vmin and vmax so the stretch never inverts —

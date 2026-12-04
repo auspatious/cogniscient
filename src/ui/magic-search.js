@@ -51,7 +51,7 @@ export function setMagicDismissedCookie(dismissed = true) {
   }
 }
 
-export function createMagicSearch({ onSearch }) {
+export function createMagicSearch({ onSearch, onCancel }) {
   const backdrop = document.createElement('div');
   backdrop.id = 'magic-modal';
   backdrop.className = 'magic-backdrop';
@@ -106,6 +106,7 @@ export function createMagicSearch({ onSearch }) {
   let openState = false;
   let lastQuery = '';
   let lastStatus = '';
+  let runSeq = 0;
 
   function syncClear() {
     clearBtn.hidden = !input.value || busy;
@@ -166,6 +167,10 @@ export function createMagicSearch({ onSearch }) {
 
   function close() {
     if (!openState) return;
+    if (busy) {
+      runSeq++;
+      onCancel?.();
+    }
     persistPreference();
     openState = false;
     backdrop.hidden = true;
@@ -185,23 +190,28 @@ export function createMagicSearch({ onSearch }) {
   async function runQuery(raw) {
     const query = raw.trim();
     if (!query || busy) return;
+    const seq = ++runSeq;
     lastQuery = query;
     persistPreference();
     setBusy(true);
     setStatus('Understanding your search…', 'info');
     try {
       const ok = await onSearch?.(query, {
-        onStatus: (msg, tone = 'info') => setStatus(msg, tone),
+        onStatus: (msg, tone = 'info') => {
+          if (seq === runSeq) setStatus(msg, tone);
+        },
       });
+      if (seq !== runSeq) return;
       if (ok !== false) {
         openState = false;
         backdrop.hidden = true;
         setStatus('');
       }
     } catch (err) {
+      if (seq !== runSeq || err?.name === 'AbortError') return;
       setStatus(err?.message || 'Magic search failed. Try rephrasing or search manually.', 'err');
     } finally {
-      setBusy(false);
+      if (seq === runSeq) setBusy(false);
     }
   }
 
@@ -227,10 +237,10 @@ export function createMagicSearch({ onSearch }) {
   skipBtn.addEventListener('click', close);
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop && !busy) close();
+    if (e.target === backdrop) close();
   });
   window.addEventListener('keydown', (e) => {
-    if (openState && !busy && e.key === 'Escape') close();
+    if (openState && e.key === 'Escape') close();
   });
 
   return {

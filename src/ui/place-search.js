@@ -92,7 +92,9 @@ export function renderPlaceSearch(el, { map, onPlaceChosen, onFocusChange, getFi
     if (collapsed) {
       applyCollapsed(false);
       placeInput.focus();
-      placeInput.select();
+      if (!window.matchMedia?.('(pointer: coarse)').matches) {
+        placeInput.select();
+      }
     } else if (compactMode) {
       placeInput.blur();
       applyCollapsed(true);
