@@ -14,24 +14,12 @@ import { groupByDay } from '../src/mosaic.js';
 import { streamComposite, renderRGBA, cropToValid } from '../src/export.js';
 import { encodeImage } from '../src/encode.js';
 import { activeBands } from '../src/filename.js';
+import { PRESET_BY_ID } from '../src/presets.js';
 
 const MAX_OG_DIM = 600;
 const MIN_OG_DIM = 200;
 const MAX_OG_SCENES = 6;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-const PRESET_LABELS = {
-  'true-color': 'True colour',
-  'false-color': 'False colour',
-  ndvi: 'NDVI',
-  ndbi: 'NDBI',
-  mndwi: 'MNDWI',
-  ndwi: 'NDWI',
-  ndmi: 'NDMI',
-  ndre: 'NDRE',
-  nbr: 'NBR',
-  single: 'Single band',
-};
 
 /**
  * Preview dimensions preserving the drawn box's ground aspect ratio, sized for
@@ -104,7 +92,8 @@ export function isCrawlerUserAgent(ua) {
 }
 
 function lookLabel(state) {
-  if (PRESET_LABELS[state.preset]) return PRESET_LABELS[state.preset];
+  const preset = PRESET_BY_ID.get(state.preset);
+  if (preset && preset.mode !== null) return preset.shortLabel;
   if (state.vizMode === 'single') return `Single band (${state.singleBand})`;
   if (state.vizMode === 'index') return `Index (${state.indexBands.a} / ${state.indexBands.b})`;
   return `${state.bands.r}/${state.bands.g}/${state.bands.b}`;
