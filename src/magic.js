@@ -52,6 +52,14 @@ export function isAllowedMagicOrigin(request, requestUrl) {
 
 /** Builds the typed schema payload for Cloudflare Workers AI `@cf/cloudflare/clairic`. */
 export function buildClairicPayload(query, todayIso) {
+  const y = Number(todayIso.slice(0, 4));
+  const m = Number(todayIso.slice(5, 7));
+  const lastY = y - 1;
+  const prevY = m === 1 ? y - 1 : y;
+  const prevM = m === 1 ? 12 : m - 1;
+  const prevM2 = String(prevM).padStart(2, '0');
+  const prevLastDay = String(daysInMonth(prevY, prevM)).padStart(2, '0');
+
   return {
     model: 'clairic',
     reference_date: todayIso,
@@ -63,11 +71,11 @@ export function buildClairicPayload(query, todayIso) {
       },
       date_from: {
         type: 'date',
-        instructions: 'First day (YYYY-MM-DD) of an explicit requested date or period resolved relative to today (e.g. "Jan 2019" -> 2019-01-01, "October this year" -> YYYY-10-01, "last month" -> 1st of previous month, "2020" -> 2020-01-01). Return null if no explicit date or period is mentioned or for "most recent"/"latest" — never return today unless the user explicitly asked for today',
+        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period (e.g. "Jan 2019" -> 2019-01-01, "October this year" -> ${y}-10-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01, "last month" -> ${prevY}-${prevM2}-01, "2020" -> 2020-01-01). Return null only when no time or date is mentioned or for "most recent"/"latest" — never return ${todayIso} unless the user explicitly asked for today`,
       },
       date_to: {
         type: 'date',
-        instructions: 'Last day (YYYY-MM-DD) of an explicit requested date or period resolved relative to today (e.g. "Jan 2019" -> 2019-01-31, "October this year" -> YYYY-10-31, "last month" -> last day of previous month, "2020" -> 2020-12-31). Return null if no explicit date or period is mentioned or for "most recent"/"latest" — never return today unless the user explicitly asked for today or an open period ending now',
+        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period (e.g. "Jan 2019" -> 2019-01-31, "October this year" -> ${y}-10-31, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}, "last month" -> ${prevY}-${prevM2}-${prevLastDay}, "2020" -> 2020-12-31). Return null only when no time or date is mentioned or for "most recent"/"latest" — never return ${todayIso} unless the user explicitly asked for today or a period ending now`,
       },
       max_cloud_cover: {
         type: 'number',

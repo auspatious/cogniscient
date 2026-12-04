@@ -128,6 +128,10 @@ describe('buildClairicPayload', () => {
       'gamma',
     ]);
     expect(payload.fields.date_from.type).toBe('date');
+    expect(payload.fields.date_from.instructions).toContain('"last year" -> 2025-01-01');
+    expect(payload.fields.date_to.instructions).toContain('"last year" -> 2025-12-31');
+    expect(payload.fields.date_from.instructions).toContain('"last month" -> 2026-11-01');
+    expect(payload.fields.date_to.instructions).toContain('"last month" -> 2026-11-30');
     expect(payload.fields.max_cloud_cover.type).toBe('number');
   });
 });
