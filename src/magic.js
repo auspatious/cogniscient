@@ -54,19 +54,20 @@ export function isAllowedMagicOrigin(request, requestUrl) {
 export function buildClairicPayload(query, todayIso) {
   return {
     model: 'clairic',
+    reference_date: todayIso,
     state: `Today is ${todayIso}. Satellite imagery request: ${query}`,
     fields: {
       place: {
         type: 'text',
-        instructions: 'Geocoder-friendly geographic location name (e.g. "Hobart", "Ba River, Fiji", "Eye of the Sahara") without prepositions like "in" or "over"',
+        instructions: 'Geocoder-friendly geographic location name only (e.g. "Hobart", "Snowbird, Utah", "Ba River, Fiji", "Eye of the Sahara") — exclude prepositions like "in", "for", or "over" and exclude any dates, months, years, or timeframes',
       },
       date_from: {
         type: 'date',
-        instructions: 'Start date of an explicit requested timeframe in YYYY-MM-DD resolved relative to today (e.g. "last month", "February 2025"). Return null if no explicit date or period is mentioned — do not set a date for "most recent" or "latest"',
+        instructions: 'First day (YYYY-MM-DD) of an explicit requested date or period resolved relative to today (e.g. "Jan 2019" -> 2019-01-01, "October this year" -> YYYY-10-01, "last month" -> 1st of previous month, "2020" -> 2020-01-01). Return null if no explicit date or period is mentioned or for "most recent"/"latest" — never return today unless the user explicitly asked for today',
       },
       date_to: {
         type: 'date',
-        instructions: 'End date of an explicit requested timeframe in YYYY-MM-DD resolved relative to today (e.g. "last month", "February 2025"). Return null if no explicit date or period is mentioned — do not set a date for "most recent" or "latest"',
+        instructions: 'Last day (YYYY-MM-DD) of an explicit requested date or period resolved relative to today (e.g. "Jan 2019" -> 2019-01-31, "October this year" -> YYYY-10-31, "last month" -> last day of previous month, "2020" -> 2020-12-31). Return null if no explicit date or period is mentioned or for "most recent"/"latest" — never return today unless the user explicitly asked for today or an open period ending now',
       },
       max_cloud_cover: {
         type: 'number',
@@ -167,17 +168,60 @@ export function placeQueryVariants(place) {
   return out;
 }
 
+const RECENCY_ONLY_RE = /\b(?:most\s+recent|latest|newest|current)\b/i;
+
+function daysInMonth(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function isValidIsoDate(iso) {
+  if (!iso || typeof iso !== 'string' || !ISO_DATE_RE.test(iso)) return false;
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const d = Number(iso.slice(8, 10));
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+}
+
 function addDaysIso(iso, days) {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
-function clampDate(iso, todayIso) {
-  if (!iso || typeof iso !== 'string' || !ISO_DATE_RE.test(iso)) return null;
-  if (iso < SENTINEL2_MIN_DATE) return SENTINEL2_MIN_DATE;
-  if (iso > todayIso) return todayIso;
-  return iso;
+/**
+ * Normalizes and clamps a Clairic `[dateFrom, dateTo]` range against
+ * `[SENTINEL2_MIN_DATE, todayIso]`. Ranges that overlap Sentinel-2's archive
+ * are clamped to it; ranges wholly before Sentinel-2 launch or wholly in the
+ * future are preserved verbatim so callers can report an accurate message
+ * instead of silently substituting imagery from another period.
+ */
+function finalizeDateRange(rawFrom, rawTo, todayIso) {
+  let dateFrom = isValidIsoDate(rawFrom) ? rawFrom : null;
+  let dateTo = isValidIsoDate(rawTo) ? rawTo : null;
+
+  if (dateFrom && !dateTo) {
+    dateTo = addDaysIso(dateFrom, 14);
+    dateFrom = addDaysIso(dateFrom, -14);
+  } else if (!dateFrom && dateTo) {
+    dateFrom = addDaysIso(dateTo, -30);
+  } else if (dateFrom && dateTo) {
+    if (dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
+    // Expand an exact single-day extraction into a ±7-day window so Sentinel-2's
+    // 5-day revisit finds a clean 100%-cover pass around that date.
+    if (dateFrom === dateTo) {
+      dateFrom = addDaysIso(dateFrom, -7);
+      dateTo = addDaysIso(dateTo, 7);
+    }
+  } else {
+    return { dateFrom: null, dateTo: null };
+  }
+
+  if (dateTo >= SENTINEL2_MIN_DATE && dateFrom <= todayIso) {
+    if (dateFrom < SENTINEL2_MIN_DATE) dateFrom = SENTINEL2_MIN_DATE;
+    if (dateTo > todayIso) dateTo = todayIso;
+  }
+
+  return { dateFrom, dateTo };
 }
 
 function acceptedValue(answer) {
@@ -197,7 +241,7 @@ function clampStep(val, min, max, step) {
 
 /**
  * Normalizes a raw `@cf/cloudflare/clairic` response into a safe Cogniscient
- * search intent `{ place, dateFrom, dateTo, cloudCoverMax, preset, preferRecent, vmin, vmax, gamma }`.
+ * search intent `{ place, dateFrom, dateTo, cloudCoverMax, preset, vmin, vmax, gamma }`.
  */
 export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   const answers = res?.answers ?? res ?? {};
@@ -205,23 +249,19 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   const rawPlace = acceptedValue(answers.place);
   const place = typeof rawPlace === 'string' && rawPlace.trim() ? rawPlace.trim() : null;
 
-  let dateFrom = clampDate(acceptedValue(answers.date_from), todayIso);
-  let dateTo = clampDate(acceptedValue(answers.date_to), todayIso);
-
-  if (dateFrom && !dateTo) {
-    dateTo = clampDate(addDaysIso(dateFrom, 14), todayIso);
-    dateFrom = clampDate(addDaysIso(dateFrom, -14), todayIso);
-  } else if (!dateFrom && dateTo) {
-    dateFrom = clampDate(addDaysIso(dateTo, -30), todayIso);
-  } else if (dateFrom && dateTo) {
-    if (dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
-    // Expand an exact single-day extraction into a ±7-day window so Sentinel-2's
-    // 5-day revisit finds a clean 100%-cover pass around that date.
-    if (dateFrom === dateTo) {
-      dateFrom = clampDate(addDaysIso(dateFrom, -7), todayIso);
-      dateTo = clampDate(addDaysIso(dateTo, 7), todayIso);
-    }
+  let rawFrom = acceptedValue(answers.date_from);
+  let rawTo = acceptedValue(answers.date_to);
+  // Guard against Clairic echoing the "Today is YYYY-MM-DD" context line when
+  // the user only asked for "most recent" / "latest" with no explicit date.
+  if (
+    RECENCY_ONLY_RE.test(fallbackQuery)
+    && rawFrom === todayIso
+    && (!rawTo || rawTo === todayIso)
+  ) {
+    rawFrom = null;
+    rawTo = null;
   }
+  const { dateFrom, dateTo } = finalizeDateRange(rawFrom, rawTo, todayIso);
 
   const rawCloud = acceptedValue(answers.max_cloud_cover);
   let cloudCoverMax = null;

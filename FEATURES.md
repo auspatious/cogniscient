@@ -42,16 +42,20 @@ behaviour should update this file in the same commit. No drift!
      (`NDVI`, `NBR`, `MNDWI`, etc., defaulting to True colour RGB when no
      analysis is specified — explicit index names always take precedence
      over place-name words like "River" or "Harbour"), and optional display
-     stretch (`stretch_min`, `stretch_max`, `gamma`) directly via Clairic,
-     visibly applies those settings to the **When** and **What** controls (resetting
-     omitted date/cloud filters back to defaults so prior searches never
-     stick), geocodes the place (retrying preposition forms like
-     `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box
-     safely under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there,
-     searches STAC, and automatically loads the clearest 100%-coverage
-     image (`pickBestDay()`, lowest cloud cover with most-recent tie-break;
-     explicit dates and cloud percentages are only applied when requested,
-     keeping default 30-day / 100% Max clouds controls untouched otherwise).
+     stretch (`stretch_min`, `stretch_max`, `gamma`) directly via Clairic
+     (passing `reference_date` anchored to the user's local calendar date so
+     relative and month/year expressions resolve cleanly), visibly applies
+     those settings to the **When** and **What** controls (resetting omitted
+     date/cloud filters back to defaults so prior searches never stick),
+     geocodes the place (retrying preposition forms like
+     `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box safely
+     under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there, searches STAC
+     (using a higher item limit for ranges over 60 days and rejecting wholly
+     pre-Sentinel-2 or future ranges with a clear error), and automatically
+     loads the clearest 100%-coverage image (`pickBestDay()`, lowest cloud
+     cover with most-recent tie-break; explicit dates and cloud percentages
+     are only applied when requested, keeping default 30-day / 100% Max clouds
+     controls untouched otherwise).
      All fallible steps (Clairic parsing, geocoding, STAC
      search, and scene availability) complete before any map, box, filter,
      or preview state is mutated, so failed searches leave the current view

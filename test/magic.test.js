@@ -109,9 +109,10 @@ describe('isAllowedMagicOrigin', () => {
 });
 
 describe('buildClairicPayload', () => {
-  it('includes today date, query text, and all expected typed fields', () => {
+  it('includes reference_date, today date, query text, and all expected typed fields', () => {
     const payload = buildClairicPayload('NDVI over Hobart last month', '2026-12-04');
     expect(payload.model).toBe('clairic');
+    expect(payload.reference_date).toBe('2026-12-04');
     expect(payload.state).toContain('2026-12-04');
     expect(payload.state).toContain('NDVI over Hobart last month');
     expect(Object.keys(payload.fields)).toEqual([
@@ -194,6 +195,51 @@ describe('parseClairicResponse', () => {
       vmax: null,
       gamma: null,
     });
+  });
+
+  it('preserves wholly pre-Sentinel-2 or future ranges and drops invalid calendar dates', () => {
+    const preS2 = parseClairicResponse({
+      answers: {
+        place: { value: 'Hobart', p_null: 0.01 },
+        date_from: { value: '2010-01-01', p_null: 0.05 },
+        date_to: { value: '2010-01-31', p_null: 0.05 },
+      },
+    }, '2026-12-04', 'Hobart in Jan 2010');
+    expect(preS2.dateFrom).toBe('2010-01-01');
+    expect(preS2.dateTo).toBe('2010-01-31');
+
+    const future = parseClairicResponse({
+      answers: {
+        place: { value: 'Snowbird, Utah', p_null: 0.01 },
+        date_from: { value: '2026-10-01', p_null: 0.05 },
+        date_to: { value: '2026-10-31', p_null: 0.05 },
+      },
+    }, '2026-04-10', 'Snowbird, Utah in October this year');
+    expect(future.dateFrom).toBe('2026-10-01');
+    expect(future.dateTo).toBe('2026-10-31');
+
+    const invalidCal = parseClairicResponse({
+      answers: {
+        place: { value: 'Hobart', p_null: 0.01 },
+        date_from: { value: '2026-02-30', p_null: 0.05 },
+        date_to: { value: '2026-02-31', p_null: 0.05 },
+      },
+    }, '2026-12-04', 'Hobart');
+    expect(invalidCal.dateFrom).toBeNull();
+    expect(invalidCal.dateTo).toBeNull();
+  });
+
+  it('ignores echoed today date from Clairic on recency-only queries', () => {
+    const res = {
+      answers: {
+        place: { value: 'Hobart', p_null: 0.01 },
+        date_from: { value: '2026-12-04', p_null: 0.2 },
+        date_to: { value: '2026-12-04', p_null: 0.2 },
+      },
+    };
+    const parsed = parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
+    expect(parsed.dateFrom).toBeNull();
+    expect(parsed.dateTo).toBeNull();
   });
 
   it('extracts and snaps stretch_min, stretch_max, and gamma to slider ranges', () => {

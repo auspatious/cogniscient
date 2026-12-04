@@ -22,7 +22,7 @@ import { createMobileSheet } from './ui/mobile-sheet.js';
 import { createTopTray } from './ui/top-tray.js';
 import { createMagicSearch, SPARKLE_ICON } from './ui/magic-search.js';
 import { computeInsetBbox } from './view-bbox.js';
-import { pickBestDay, fitBoxUnderLimit, placeQueryVariants } from './magic.js';
+import { SENTINEL2_MIN_DATE, pickBestDay, fitBoxUnderLimit, placeQueryVariants } from './magic.js';
 import { buildStacProvenance } from './stac-provenance.js';
 import { log, onLog } from './log.js';
 import { parseParams, buildParams, urlStateToPatch } from './url-state.js';
@@ -446,6 +446,13 @@ function applyCloudFilter(maxCloud) {
   syncFootprints();
 }
 
+function localTodayIso(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 async function runMagicSearch(query, { onStatus } = {}) {
   magicSearchActive = true;
   clearTimeout(searchTimer);
@@ -454,7 +461,7 @@ async function runMagicSearch(query, { onStatus } = {}) {
   const controller = new AbortController();
   magicSearchAbort = controller;
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localTodayIso();
     const res = await fetch('/api/magic-search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -477,6 +484,12 @@ async function runMagicSearch(query, { onStatus } = {}) {
     const defaults = defaultDateRange();
     const nextDateFrom = data.dateFrom || defaults.dateFrom;
     const nextDateTo = data.dateTo || defaults.dateTo;
+    if (nextDateTo < SENTINEL2_MIN_DATE) {
+      throw new Error(`Sentinel-2 imagery starts on ${SENTINEL2_MIN_DATE} — no scenes exist for ${nextDateFrom} to ${nextDateTo}.`);
+    }
+    if (nextDateFrom > today) {
+      throw new Error(`No Sentinel-2 scenes exist yet for future dates (${nextDateFrom} to ${nextDateTo}).`);
+    }
     const nextPreset = data.preset || 'true-color';
     const nextCloudCoverMax = typeof data.cloudCoverMax === 'number'
       ? data.cloudCoverMax
@@ -513,11 +526,15 @@ async function runMagicSearch(query, { onStatus } = {}) {
     }
 
     onStatus?.(`Finding clearest view of ${chosenLabel || 'area'}…`);
+    const spanDays = Math.round(
+      (Date.parse(`${nextDateTo}T00:00:00Z`) - Date.parse(`${nextDateFrom}T00:00:00Z`)) / 86400_000,
+    );
     const allItems = await searchItems({
       bbox: targetBox,
       dateFrom: nextDateFrom,
       dateTo: nextDateTo,
       collection: state.collection,
+      limit: spanDays > 60 ? 500 : 100,
       signal: controller.signal,
     });
     if (controller.signal.aborted) return false;
