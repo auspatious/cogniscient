@@ -21,6 +21,8 @@ export function filterItemsByCloud(items, maxCloud = 100) {
   });
 }
 
+const MAX_PAGE_LIMIT = 100;
+
 export async function searchItems({
   bbox,
   dateFrom,
@@ -28,30 +30,65 @@ export async function searchItems({
   cloudCoverMax,
   collection,
   limit = 100,
+  maxPages = 1,
+  stopWhen,
   signal,
 }) {
-  const body = {
+  const pageLimit = Math.max(1, Math.min(limit, MAX_PAGE_LIMIT));
+  let url = SEARCH_URL;
+  let method = 'POST';
+  let body = {
     collections: [collection],
     bbox,
     datetime: `${dateFrom}T00:00:00Z/${dateTo}T23:59:59Z`,
-    limit,
+    limit: pageLimit,
     sortby: [{ field: 'properties.datetime', direction: 'desc' }],
   };
   if (typeof cloudCoverMax === 'number' && cloudCoverMax < 100) {
     body.query = { 'eo:cloud_cover': { lte: cloudCoverMax } };
   }
 
-  const res = await fetch(SEARCH_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
+  const pages = Math.max(1, maxPages);
+  const all = [];
+  const seen = new Set();
 
-  if (!res.ok) {
-    throw new Error(`STAC search failed: ${res.status} ${res.statusText}`);
+  for (let page = 0; page < pages; page++) {
+    const res = await fetch(url, method === 'POST'
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal,
+        }
+      : { method: 'GET', signal });
+
+    if (!res.ok) {
+      throw new Error(`STAC search failed: ${res.status} ${res.statusText}`);
+    }
+
+    const fc = await res.json();
+    const features = fc.features ?? [];
+    for (const f of features) {
+      if (f?.id && seen.has(f.id)) continue;
+      if (f?.id) seen.add(f.id);
+      all.push(f);
+    }
+
+    if (page + 1 >= pages || features.length === 0) break;
+    if (stopWhen?.(all)) break;
+
+    const nextLink = fc.links?.find((l) => l.rel === 'next');
+    if (!nextLink?.href) break;
+
+    const nextMethod = (nextLink.method || 'GET').toUpperCase();
+    url = nextLink.href;
+    method = nextMethod;
+    if (nextMethod === 'POST') {
+      body = nextLink.merge
+        ? { ...body, ...(nextLink.body || {}) }
+        : (nextLink.body || body);
+    }
   }
 
-  const fc = await res.json();
-  return fc.features ?? [];
+  return all;
 }

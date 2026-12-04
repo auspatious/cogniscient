@@ -1,5 +1,5 @@
 /**
- * Magic Search modal (powered by Cloudflare Workers AI Clairic) + cookie
+ * Magic Search modal (powered by Cloudflare Workers AI) + cookie
  * persistence for the first-load "Don't show this again" choice.
  */
 
@@ -30,6 +30,7 @@ export const MAGIC_PLACEHOLDER = 'e.g. Water index over Noumea in September 2019
 
 export const MAGIC_EXAMPLES = [
   'Most recent clear view over Hobart',
+  'Show me the water over San Francisco Bay last year',
   'NDVI over the Ba River, Fiji last month',
   'False colour Eye of the Sahara, max 4500, gamma 1.75',
 ];

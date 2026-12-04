@@ -1,11 +1,41 @@
 /**
- * Pure helpers for Clairic-powered Magic Search, shared between the Cloudflare
- * Worker (`/api/magic-search`) and the browser app (`src/main.js`).
+ * Pure helpers for Magic Search (powered by Cloudflare Workers AI JSON Mode),
+ * shared between the Cloudflare Worker (`/api/magic-search`) and the browser
+ * app (`src/main.js`).
  */
 
 export const MAX_MAGIC_QUERY_LEN = 240;
 export const SENTINEL2_MIN_DATE = '2015-06-23';
-export const CLAIRIC_MODEL = '@cf/cloudflare/clairic';
+export const MAGIC_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+export const MAGIC_PRESETS = [
+  'true-color',
+  'false-color',
+  'ndvi',
+  'ndbi',
+  'mndwi',
+  'ndwi',
+  'ndmi',
+  'ndre',
+  'nbr',
+  'single',
+];
+const MAGIC_PRESETS_SET = new Set(MAGIC_PRESETS);
+
+const MAGIC_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    place: { type: 'string' },
+    date_from: { type: 'string' },
+    date_to: { type: 'string' },
+    max_cloud_cover: { type: 'number' },
+    preset: { type: 'string', enum: MAGIC_PRESETS },
+    stretch_min: { type: 'number' },
+    stretch_max: { type: 'number' },
+    gamma: { type: 'number' },
+  },
+  required: ['preset'],
+};
 
 const ALLOWED_PROD_ORIGINS = new Set(['https://cogniscient.auspatious.com']);
 const ALLOWED_WORKERS_DEV_HOST_RE = /^(?:[a-z0-9-]+-)?image-exporter\.alex-e5b\.workers\.dev$/;
@@ -50,8 +80,11 @@ export function isAllowedMagicOrigin(request, requestUrl) {
   return false;
 }
 
-/** Builds the typed schema payload for Cloudflare Workers AI `@cf/cloudflare/clairic`. */
-export function buildClairicPayload(query, todayIso) {
+/**
+ * Builds the Workers AI JSON Mode chat payload for `MAGIC_AI_MODEL`
+ * (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`).
+ */
+export function buildMagicAiPayload(query, todayIso) {
   const y = Number(todayIso.slice(0, 4));
   const m = Number(todayIso.slice(5, 7));
   const lastY = y - 1;
@@ -60,44 +93,38 @@ export function buildClairicPayload(query, todayIso) {
   const prevM2 = String(prevM).padStart(2, '0');
   const prevLastDay = String(daysInMonth(prevY, prevM)).padStart(2, '0');
 
+  const system = [
+    `You parse natural-language Sentinel-2 satellite imagery searches into JSON. Today is ${todayIso}.`,
+    'Omit any optional field that the user did not ask for; only "preset" is required.',
+    'Fields:',
+    '- place: geocoder-friendly place name only (e.g. "San Francisco Bay", "Hobart", "Ba River, Fiji", "Eye of the Sahara"). Exclude prepositions ("over", "in", "for") and exclude dates or timeframes.',
+    `- date_from, date_to: YYYY-MM-DD start and end of any requested date, month, season, year, or relative period. Examples for today ${todayIso}: "last year" -> ${lastY}-01-01 to ${lastY}-12-31; "this year" -> ${y}-01-01 to ${todayIso}; "last month" -> ${prevY}-${prevM2}-01 to ${prevY}-${prevM2}-${prevLastDay}; "September 2019" -> 2019-09-01 to 2019-09-30; "October this year" -> ${y}-10-01 to ${y}-10-31. Omit both date_from and date_to when no timeframe is mentioned or for "most recent"/"latest".`,
+    '- max_cloud_cover: integer 0-100 ONLY if an explicit percentage is stated (e.g. "under 20% clouds" -> 20). Omit for general words like "clear" or "cloud-free".',
+    '- preset: choose one from:',
+    '  - "true-color": default natural RGB view (use when no spectral analysis/theme is requested — do NOT pick a spectral index just because a place name contains "Bay", "River", "Harbour", "City", or "Forest")',
+    '  - "false-color": false colour / near-infrared / NIR',
+    '  - "mndwi": MNDWI, water index, floods, flooding, or requests explicitly asking to show/highlight water (e.g. "Show me the water over San Francisco Bay")',
+    '  - "ndwi": explicitly requested NDWI',
+    '  - "ndvi": NDVI, vegetation health, crops, greenness',
+    '  - "nbr": NBR, burn scar, bushfire, wildfire',
+    '  - "ndbi": NDBI, urban / built-up',
+    '  - "ndmi": NDMI, vegetation moisture, drought',
+    '  - "ndre": NDRE, chlorophyll, red edge',
+    '  - "single": single band / grayscale',
+    '- stretch_min, stretch_max: numeric display stretch bounds ONLY if explicitly requested (e.g. "max 4500" -> stretch_max: 4500).',
+    '- gamma: numeric gamma (0.05-2.0) ONLY if explicitly requested (e.g. "gamma 1.75").',
+  ].join('\n');
+
   return {
-    model: 'clairic',
-    reference_date: todayIso,
-    state: `Today is ${todayIso}. Satellite imagery request: ${query}`,
-    fields: {
-      place: {
-        type: 'text',
-        instructions: 'Geocoder-friendly geographic location name only (e.g. "Hobart", "Snowbird, Utah", "Ba River, Fiji", "Eye of the Sahara") — exclude prepositions like "in", "for", or "over" and exclude any dates, months, years, or timeframes',
-      },
-      date_from: {
-        type: 'date',
-        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period (e.g. "Jan 2019" -> 2019-01-01, "October this year" -> ${y}-10-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01, "last month" -> ${prevY}-${prevM2}-01, "2020" -> 2020-01-01). Return null only when no time or date is mentioned or for "most recent"/"latest" — never return ${todayIso} unless the user explicitly asked for today`,
-      },
-      date_to: {
-        type: 'date',
-        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period (e.g. "Jan 2019" -> 2019-01-31, "October this year" -> ${y}-10-31, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}, "last month" -> ${prevY}-${prevM2}-${prevLastDay}, "2020" -> 2020-12-31). Return null only when no time or date is mentioned or for "most recent"/"latest" — never return ${todayIso} unless the user explicitly asked for today or a period ending now`,
-      },
-      max_cloud_cover: {
-        type: 'number',
-        integer: true,
-        instructions: 'Explicit maximum cloud cover percentage 0 to 100 only if a specific percentage is mentioned (e.g. "under 20% clouds" -> 20). Return null for general words like "clear" or "cloud-free"',
-      },
-      visualisation_hint: {
-        type: 'text',
-        instructions: 'Any spectral index, band, or theme requested such as NDVI, NBR, MNDWI, NDWI, NDBI, NDMI, NDRE, false colour, burn scar, wildfire, flood, water, vegetation, crops, drought, urban, or null if not mentioned',
-      },
-      stretch_min: {
-        type: 'number',
-        instructions: 'Minimum display stretch value (vmin / min) if requested (0 to 15000 for RGB or single band, -1 to 1 for indices), or null if not mentioned',
-      },
-      stretch_max: {
-        type: 'number',
-        instructions: 'Maximum display stretch value (vmax / max / stretch) if requested (e.g. 4500 for "max 4500" or "stretch 4500", 0 to 15000 for RGB or single band, -1 to 1 for indices), or null if not mentioned',
-      },
-      gamma: {
-        type: 'number',
-        instructions: 'Display gamma value (0.05 to 2.0) if requested (e.g. 1.75 for "gamma 1.75"), or null if not mentioned',
-      },
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: query },
+    ],
+    temperature: 0,
+    max_tokens: 256,
+    response_format: {
+      type: 'json_schema',
+      json_schema: MAGIC_RESPONSE_SCHEMA,
     },
   };
 }
@@ -118,9 +145,9 @@ const EXPLICIT_PRESET_RULES = [
   [/single[\s-]?band|grayscale|greyscale|monochrome/i, 'single'],
 ];
 
-// Loose natural-language themes — ONLY applied to Clairic's extracted
-// `visualisation_hint` (never the raw query, where words like "river",
-// "harbour", "city", "forest", or "green" often belong to the place name).
+// Loose natural-language themes — ONLY applied to an AI-extracted theme hint
+// (never the raw query, where words like "river", "bay", "harbour", "city",
+// "forest", or "green" often belong to the place name).
 const THEME_PRESET_RULES = [
   [/burn|fire|char/i, 'nbr'],
   [/wetland|coast|estuar|harbour|harbor|river|lake|water/i, 'mndwi'],
@@ -130,9 +157,11 @@ const THEME_PRESET_RULES = [
   [/photo/i, 'true-color'],
 ];
 
-/** Maps a Clairic `visualisation_hint` to a Cogniscient preset ID (explicit first, then themes). */
+/** Maps a natural-language theme or preset hint to a Cogniscient preset ID. */
 export function mapPresetHint(hint) {
   if (!hint || typeof hint !== 'string') return null;
+  const trimmed = hint.trim().toLowerCase();
+  if (MAGIC_PRESETS_SET.has(trimmed)) return trimmed;
   for (const [re, id] of EXPLICIT_PRESET_RULES) {
     if (re.test(hint)) return id;
   }
@@ -178,6 +207,7 @@ export function placeQueryVariants(place) {
 }
 
 const RECENCY_ONLY_RE = /\b(?:most\s+recent|latest|newest|current)\b/i;
+const NULL_LITERAL_RE = /^(?:null|none|n\/a|unknown|undefined)$/i;
 
 function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -198,7 +228,25 @@ function addDaysIso(iso, days) {
 }
 
 /**
- * Normalizes and clamps a Clairic `[dateFrom, dateTo]` range against
+ * Computes a focused `[dateFrom, dateTo]` window (±`halfWindowDays`, default 15)
+ * around a selected `day`, clamped to `[minDate, maxDate]`. Used when Magic
+ * Search picks a single clear day from a wide range (such as a full year) so
+ * the When panel stays centered on that date and subsequent viewport searches
+ * never truncate it away.
+ */
+export function narrowDateWindow(day, minDate, maxDate, halfWindowDays = 15) {
+  let dateFrom = addDaysIso(day, -halfWindowDays);
+  let dateTo = addDaysIso(day, halfWindowDays);
+  if (minDate && dateFrom < minDate) dateFrom = minDate;
+  if (dateFrom < SENTINEL2_MIN_DATE) dateFrom = SENTINEL2_MIN_DATE;
+  if (maxDate && dateTo > maxDate) dateTo = maxDate;
+  if (dateFrom > day) dateFrom = day;
+  if (dateTo < day) dateTo = day;
+  return { dateFrom, dateTo };
+}
+
+/**
+ * Normalizes and clamps an AI `[dateFrom, dateTo]` range against
  * `[SENTINEL2_MIN_DATE, todayIso]`. Ranges that overlap Sentinel-2's archive
  * are clamped to it; ranges wholly before Sentinel-2 launch or wholly in the
  * future are preserved verbatim so callers can report an accurate message
@@ -233,35 +281,65 @@ function finalizeDateRange(rawFrom, rawTo, todayIso) {
   return { dateFrom, dateTo };
 }
 
-function acceptedValue(answer) {
-  if (!answer || answer.value == null) return null;
-  if (typeof answer.p_null === 'number' && answer.p_null >= 0.5) return null;
-  return answer.value;
-}
-
 const INDEX_PRESETS = new Set(['ndvi', 'ndbi', 'mndwi', 'ndwi', 'ndmi', 'ndre', 'nbr']);
 
+function coerceNumber(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const n = Number(val);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
 function clampStep(val, min, max, step) {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
-  const clamped = Math.max(min, Math.min(max, val));
+  const num = coerceNumber(val);
+  if (num == null) return null;
+  const clamped = Math.max(min, Math.min(max, num));
   const snapped = Math.round(clamped / step) * step;
   return Number(snapped.toFixed(4));
 }
 
+function unwrapAiJson(res) {
+  if (!res || typeof res !== 'object') {
+    throw new Error('Empty AI response');
+  }
+  let raw = res.response;
+  if (raw === undefined && res.choices?.[0]?.message?.content !== undefined) {
+    raw = res.choices[0].message.content;
+  }
+  if (raw === undefined) {
+    // Allow direct structured objects (e.g. unit tests passing parsed JSON).
+    return res;
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('AI response JSON was not an object');
+    }
+    return parsed;
+  }
+  throw new Error('Unsupported AI response shape');
+}
+
 /**
- * Normalizes a raw `@cf/cloudflare/clairic` response into a safe Cogniscient
+ * Normalizes a raw Workers AI JSON Mode response into a safe Cogniscient
  * search intent `{ place, dateFrom, dateTo, cloudCoverMax, preset, vmin, vmax, gamma }`.
  */
-export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
-  const answers = res?.answers ?? res ?? {};
+export function parseMagicAiResponse(res, todayIso, fallbackQuery = '') {
+  const obj = unwrapAiJson(res);
 
-  const rawPlace = acceptedValue(answers.place);
-  const place = typeof rawPlace === 'string' && rawPlace.trim() ? rawPlace.trim() : null;
+  const rawPlace = typeof obj.place === 'string' ? obj.place.trim() : '';
+  const place = rawPlace && !NULL_LITERAL_RE.test(rawPlace) ? rawPlace : null;
 
-  let rawFrom = acceptedValue(answers.date_from);
-  let rawTo = acceptedValue(answers.date_to);
-  // Guard against Clairic echoing the "Today is YYYY-MM-DD" context line when
-  // the user only asked for "most recent" / "latest" with no explicit date.
+  let rawFrom = typeof obj.date_from === 'string' ? obj.date_from.trim() : null;
+  let rawTo = typeof obj.date_to === 'string' ? obj.date_to.trim() : null;
+  // Guard against echoing the "Today is YYYY-MM-DD" context line when the
+  // user only asked for "most recent" / "latest" with no explicit date.
   if (
     RECENCY_ONLY_RE.test(fallbackQuery)
     && rawFrom === todayIso
@@ -272,33 +350,31 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   }
   const { dateFrom, dateTo } = finalizeDateRange(rawFrom, rawTo, todayIso);
 
-  const rawCloud = acceptedValue(answers.max_cloud_cover);
-  let cloudCoverMax = null;
-  if (typeof rawCloud === 'number' && Number.isFinite(rawCloud)) {
-    cloudCoverMax = Math.max(0, Math.min(100, Math.round(rawCloud)));
-  }
+  const rawCloud = coerceNumber(obj.max_cloud_cover);
+  const cloudCoverMax = rawCloud != null ? Math.max(0, Math.min(100, Math.round(rawCloud))) : null;
 
-  const rawHint = acceptedValue(answers.visualisation_hint);
-  const preset = mapExplicitPreset(fallbackQuery) ?? mapPresetHint(rawHint) ?? 'true-color';
+  const modelPreset = typeof obj.preset === 'string' ? mapPresetHint(obj.preset) : null;
+  const preset = mapExplicitPreset(fallbackQuery) ?? modelPreset ?? 'true-color';
 
   const isIndex = INDEX_PRESETS.has(preset);
   const [lo, hi, step] = isIndex ? [-1, 1, 0.01] : [0, 15000, 50];
-  let vmin = clampStep(acceptedValue(answers.stretch_min), lo, hi, step);
-  let vmax = clampStep(acceptedValue(answers.stretch_max), lo, hi, step);
+  let vmin = clampStep(obj.stretch_min, lo, hi, step);
+  let vmax = clampStep(obj.stretch_max, lo, hi, step);
   if (vmin != null && vmax != null && vmin > vmax) [vmin, vmax] = [vmax, vmin];
   if (vmin != null && vmax != null && vmin === vmax) {
     vmin = null;
     vmax = null;
   }
-  const gamma = clampStep(acceptedValue(answers.gamma), 0.05, 2, 0.05);
+  const gamma = clampStep(obj.gamma, 0.05, 2, 0.05);
 
   return { place, dateFrom, dateTo, cloudCoverMax, preset, vmin, vmax, gamma };
 }
 
 /**
  * Picks the clearest 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`,
- * breaking ties by most recent date. If no day achieves 100% coverage, falls
- * back to the highest-coverage (then lowest-cloud) day.
+ * breaking ties by most recent date. If no day achieves 100% coverage, picks
+ * the clearest day within 5 percentage points of the highest available
+ * coverage (breaking ties by higher coverage, then most recent date).
  */
 export function pickBestDay(itemsByDay) {
   if (!Array.isArray(itemsByDay) || !itemsByDay.length) return null;
@@ -314,14 +390,12 @@ export function pickBestDay(itemsByDay) {
     return { group: fullCover[0], isFullCover: true };
   }
 
-  const sorted = [...usable].sort((a, b) => {
-    const covDiff = coverOf(b) - coverOf(a);
-    if (Math.abs(covDiff) > 5) return covDiff;
-    const cloudDiff = cloudOf(a) - cloudOf(b);
-    if (cloudDiff !== 0) return cloudDiff;
-    return b.day.localeCompare(a.day);
-  });
-  return { group: sorted[0], isFullCover: false };
+  const maxCover = Math.max(...usable.map(coverOf));
+  const topCoverBand = usable.filter((g) => coverOf(g) >= maxCover - 5);
+  topCoverBand.sort(
+    (a, b) => (cloudOf(a) - cloudOf(b)) || (coverOf(b) - coverOf(a)) || b.day.localeCompare(a.day),
+  );
+  return { group: topCoverBand[0], isFullCover: false };
 }
 
 /**

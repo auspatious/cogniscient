@@ -22,7 +22,7 @@ import { createMobileSheet } from './ui/mobile-sheet.js';
 import { createTopTray } from './ui/top-tray.js';
 import { createMagicSearch, SPARKLE_ICON } from './ui/magic-search.js';
 import { computeInsetBbox } from './view-bbox.js';
-import { SENTINEL2_MIN_DATE, pickBestDay, fitBoxUnderLimit, placeQueryVariants } from './magic.js';
+import { SENTINEL2_MIN_DATE, pickBestDay, fitBoxUnderLimit, placeQueryVariants, narrowDateWindow } from './magic.js';
 import { buildStacProvenance } from './stac-provenance.js';
 import { log, onLog } from './log.js';
 import { parseParams, buildParams, urlStateToPatch } from './url-state.js';
@@ -530,28 +530,106 @@ async function runMagicSearch(query, { onStatus } = {}) {
     const spanDays = Math.round(
       (Date.parse(`${nextDateTo}T00:00:00Z`) - Date.parse(`${nextDateFrom}T00:00:00Z`)) / 86400_000,
     );
-    const allItems = await searchItems({
-      bbox: targetBox,
-      dateFrom: nextDateFrom,
-      dateTo: nextDateTo,
-      collection: state.collection,
-      limit: spanDays > 60 ? 500 : 100,
-      signal: controller.signal,
-    });
-    if (controller.signal.aborted) return false;
 
-    const items = filterItemsByCloud(allItems, nextCloudCoverMax);
-    const itemsByDay = groupByDay(items, targetBox);
-    const picked = pickBestDay(itemsByDay);
+    const evaluateItems = (rawItems) => {
+      const filtered = filterItemsByCloud(rawItems, nextCloudCoverMax);
+      const grouped = groupByDay(filtered, targetBox);
+      return { filtered, grouped, picked: pickBestDay(grouped) };
+    };
+
+    let allItems = [];
+    let items = [];
+    let itemsByDay = [];
+    let picked = null;
+
+    if (spanDays > 60) {
+      // Wide timeframe (e.g. "last year"): scan low-cloud scenes first (<= 20%
+      // cloud, paginated at 100 items/page to stay safely under Earth Search's
+      // Lambda payload cap) so clear 100%-cover days across the entire period
+      // surface quickly; fall back to the full cloud cap if no full-cover day
+      // appears in the clear-sky pass.
+      const clearCap = Math.min(nextCloudCoverMax, 20);
+      allItems = await searchItems({
+        bbox: targetBox,
+        dateFrom: nextDateFrom,
+        dateTo: nextDateTo,
+        cloudCoverMax: clearCap,
+        collection: state.collection,
+        limit: 100,
+        maxPages: 4,
+        stopWhen: (cand) => {
+          const p = evaluateItems(cand).picked;
+          return Boolean(p?.isFullCover && (p.group.meanCloud ?? 100) <= 1);
+        },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return false;
+
+      ({ filtered: items, grouped: itemsByDay, picked } = evaluateItems(allItems));
+
+      if ((!picked || !picked.isFullCover) && clearCap < nextCloudCoverMax) {
+        const fallbackItems = await searchItems({
+          bbox: targetBox,
+          dateFrom: nextDateFrom,
+          dateTo: nextDateTo,
+          cloudCoverMax: nextCloudCoverMax < 100 ? nextCloudCoverMax : undefined,
+          collection: state.collection,
+          limit: 100,
+          maxPages: 3,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return false;
+
+        const fb = evaluateItems(fallbackItems);
+        if (
+          fb.picked
+          && (!picked || fb.picked.isFullCover || (fb.picked.group.coverage ?? 0) > (picked.group.coverage ?? 0))
+        ) {
+          allItems = fallbackItems;
+          items = fb.filtered;
+          itemsByDay = fb.grouped;
+          picked = fb.picked;
+        }
+      }
+    } else {
+      allItems = await searchItems({
+        bbox: targetBox,
+        dateFrom: nextDateFrom,
+        dateTo: nextDateTo,
+        collection: state.collection,
+        limit: 100,
+        maxPages: 2,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return false;
+
+      ({ filtered: items, grouped: itemsByDay, picked } = evaluateItems(allItems));
+    }
 
     if (!picked) {
       throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
     }
 
+    const best = picked.group;
+    // For wide ranges (e.g. a full year), center the When panel on a ~30-day
+    // window around the chosen day (clamped inside the requested range) so the
+    // picked date stays selected and subsequent viewport searches don't drop it.
+    const { dateFrom: committedFrom, dateTo: committedTo } = spanDays > 60
+      ? narrowDateWindow(best.day, nextDateFrom, nextDateTo)
+      : { dateFrom: nextDateFrom, dateTo: nextDateTo };
+    if (spanDays > 60) {
+      allItems = allItems.filter((it) => {
+        const d = it.properties?.datetime?.slice(0, 10);
+        return !d || (d >= committedFrom && d <= committedTo);
+      });
+      items = filterItemsByCloud(allItems, nextCloudCoverMax);
+      itemsByDay = groupByDay(items, targetBox);
+    }
+
     // Everything succeeded — commit filters, preset, map camera, box, and day atomically.
     set({
-      dateFrom: nextDateFrom,
-      dateTo: nextDateTo,
+      dateFrom: committedFrom,
+      dateTo: committedTo,
       cloudCoverMax: nextCloudCoverMax,
     });
     const vizOverrides = {
@@ -575,7 +653,6 @@ async function runMagicSearch(query, { onStatus } = {}) {
     set({ allItems, items, itemsByDay });
     syncFootprints();
 
-    const best = picked.group;
     selectDay(best.day);
 
     const cloudStr = best.meanCloud == null ? '' : `${best.meanCloud.toFixed(0)}% cloud`;

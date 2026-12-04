@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  CLAIRIC_MODEL,
+  MAGIC_AI_MODEL,
+  MAGIC_PRESETS,
   MAX_MAGIC_QUERY_LEN,
   SENTINEL2_MIN_DATE,
   isAllowedMagicOrigin,
-  buildClairicPayload,
+  buildMagicAiPayload,
   mapPresetHint,
   mapExplicitPreset,
   placeQueryVariants,
-  parseClairicResponse,
+  narrowDateWindow,
+  parseMagicAiResponse,
   pickBestDay,
   fitBoxUnderLimit,
 } from '../src/magic.js';
@@ -110,34 +112,30 @@ describe('isAllowedMagicOrigin', () => {
   });
 });
 
-describe('buildClairicPayload', () => {
-  it('includes reference_date, today date, query text, and all expected typed fields', () => {
-    const payload = buildClairicPayload('NDVI over Hobart last month', '2026-12-04');
-    expect(payload.model).toBe('clairic');
-    expect(payload.reference_date).toBe('2026-12-04');
-    expect(payload.state).toContain('2026-12-04');
-    expect(payload.state).toContain('NDVI over Hobart last month');
-    expect(Object.keys(payload.fields)).toEqual([
-      'place',
-      'date_from',
-      'date_to',
-      'max_cloud_cover',
-      'visualisation_hint',
-      'stretch_min',
-      'stretch_max',
-      'gamma',
-    ]);
-    expect(payload.fields.date_from.type).toBe('date');
-    expect(payload.fields.date_from.instructions).toContain('"last year" -> 2025-01-01');
-    expect(payload.fields.date_to.instructions).toContain('"last year" -> 2025-12-31');
-    expect(payload.fields.date_from.instructions).toContain('"last month" -> 2026-11-01');
-    expect(payload.fields.date_to.instructions).toContain('"last month" -> 2026-11-30');
-    expect(payload.fields.max_cloud_cover.type).toBe('number');
+describe('buildMagicAiPayload', () => {
+  it('builds a Workers AI JSON Mode chat payload anchored to today with preset enum and concrete relative date examples', () => {
+    const payload = buildMagicAiPayload('Show me the water over San Francisco Bay last year', '2026-12-04');
+    expect(payload.temperature).toBe(0);
+    expect(payload.max_tokens).toBe(256);
+    expect(payload.messages).toHaveLength(2);
+    expect(payload.messages[0].role).toBe('system');
+    expect(payload.messages[0].content).toContain('Today is 2026-12-04');
+    expect(payload.messages[0].content).toContain('"last year" -> 2025-01-01 to 2025-12-31');
+    expect(payload.messages[0].content).toContain('"last month" -> 2026-11-01 to 2026-11-30');
+    expect(payload.messages[1]).toEqual({
+      role: 'user',
+      content: 'Show me the water over San Francisco Bay last year',
+    });
+    expect(payload.response_format.type).toBe('json_schema');
+    expect(payload.response_format.json_schema.properties.preset.enum).toEqual(MAGIC_PRESETS);
+    expect(payload.response_format.json_schema.required).toEqual(['preset']);
   });
 });
 
 describe('mapPresetHint', () => {
   it('maps natural-language themes and index names to Cogniscient presets', () => {
+    expect(mapPresetHint('mndwi')).toBe('mndwi');
+    expect(mapPresetHint('true-color')).toBe('true-color');
     expect(mapPresetHint('burn scar after bushfire')).toBe('nbr');
     expect(mapPresetHint('NBR')).toBe('nbr');
     expect(mapPresetHint('flooding along the river')).toBe('mndwi');
@@ -181,19 +179,50 @@ describe('placeQueryVariants', () => {
   });
 });
 
-describe('parseClairicResponse', () => {
-  it('extracts confident fields, ignores null-probable fields, and defaults preset to true-color RGB', () => {
+describe('narrowDateWindow', () => {
+  it('centers a ±15-day window around the chosen day and clamps inside the requested range', () => {
+    expect(narrowDateWindow('2025-07-15', '2025-01-01', '2025-12-31')).toEqual({
+      dateFrom: '2025-06-30',
+      dateTo: '2025-07-30',
+    });
+    expect(narrowDateWindow('2025-01-04', '2025-01-01', '2025-12-31')).toEqual({
+      dateFrom: '2025-01-01',
+      dateTo: '2025-01-19',
+    });
+    expect(narrowDateWindow('2025-12-28', '2025-01-01', '2025-12-31')).toEqual({
+      dateFrom: '2025-12-13',
+      dateTo: '2025-12-31',
+    });
+  });
+});
+
+describe('parseMagicAiResponse', () => {
+  it('parses Workers AI JSON Mode object responses including full-year water queries', () => {
     const res = {
-      answers: {
-        place: { value: '  Barossa Valley  ', p_null: 0.02 },
-        date_from: { value: '2026-11-01', p_null: 0.1 },
-        date_to: { value: '2026-11-30', p_null: 0.1 },
-        max_cloud_cover: { value: 15, p_null: 0.2 },
-        visualisation_hint: { value: 'NDVI', p_null: 0.75 },
+      response: {
+        place: '  San Francisco Bay  ',
+        date_from: '2025-01-01',
+        date_to: '2025-12-31',
+        preset: 'mndwi',
       },
     };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'Barossa Valley in November');
-    expect(parsed).toEqual({
+    expect(parseMagicAiResponse(res, '2026-12-04', 'Show me the water over San Francisco Bay last year')).toEqual({
+      place: 'San Francisco Bay',
+      dateFrom: '2025-01-01',
+      dateTo: '2025-12-31',
+      cloudCoverMax: null,
+      preset: 'mndwi',
+      vmin: null,
+      vmax: null,
+      gamma: null,
+    });
+  });
+
+  it('parses stringified JSON responses (including fenced JSON) and rejects invalid JSON', () => {
+    const fenced = {
+      response: '```json\n{"place":"Barossa Valley","date_from":"2026-11-01","date_to":"2026-11-30","max_cloud_cover":15,"preset":"true-color"}\n```',
+    };
+    expect(parseMagicAiResponse(fenced, '2026-12-04', 'Barossa Valley in November')).toEqual({
       place: 'Barossa Valley',
       dateFrom: '2026-11-01',
       dateTo: '2026-11-30',
@@ -203,60 +232,71 @@ describe('parseClairicResponse', () => {
       vmax: null,
       gamma: null,
     });
+
+    expect(() => parseMagicAiResponse({ response: '{truncated' }, '2026-12-04')).toThrow();
+  });
+
+  it('treats literal "null"/"none" place strings as null', () => {
+    const parsed = parseMagicAiResponse({ response: { place: 'null', preset: 'true-color' } }, '2026-12-04');
+    expect(parsed.place).toBeNull();
   });
 
   it('preserves wholly pre-Sentinel-2 or future ranges and drops invalid calendar dates', () => {
-    const preS2 = parseClairicResponse({
-      answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
-        date_from: { value: '2010-01-01', p_null: 0.05 },
-        date_to: { value: '2010-01-31', p_null: 0.05 },
+    const preS2 = parseMagicAiResponse({
+      response: {
+        place: 'Hobart',
+        date_from: '2010-01-01',
+        date_to: '2010-01-31',
+        preset: 'true-color',
       },
     }, '2026-12-04', 'Hobart in Jan 2010');
     expect(preS2.dateFrom).toBe('2010-01-01');
     expect(preS2.dateTo).toBe('2010-01-31');
 
-    const future = parseClairicResponse({
-      answers: {
-        place: { value: 'Snowbird, Utah', p_null: 0.01 },
-        date_from: { value: '2026-10-01', p_null: 0.05 },
-        date_to: { value: '2026-10-31', p_null: 0.05 },
+    const future = parseMagicAiResponse({
+      response: {
+        place: 'Snowbird, Utah',
+        date_from: '2026-10-01',
+        date_to: '2026-10-31',
+        preset: 'true-color',
       },
     }, '2026-04-10', 'Snowbird, Utah in October this year');
     expect(future.dateFrom).toBe('2026-10-01');
     expect(future.dateTo).toBe('2026-10-31');
 
-    const invalidCal = parseClairicResponse({
-      answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
-        date_from: { value: '2026-02-30', p_null: 0.05 },
-        date_to: { value: '2026-02-31', p_null: 0.05 },
+    const invalidCal = parseMagicAiResponse({
+      response: {
+        place: 'Hobart',
+        date_from: '2026-02-30',
+        date_to: '2026-02-31',
+        preset: 'true-color',
       },
     }, '2026-12-04', 'Hobart');
     expect(invalidCal.dateFrom).toBeNull();
     expect(invalidCal.dateTo).toBeNull();
   });
 
-  it('ignores echoed today date from Clairic on recency-only queries', () => {
+  it('ignores echoed today date on recency-only queries', () => {
     const res = {
-      answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
-        date_from: { value: '2026-12-04', p_null: 0.2 },
-        date_to: { value: '2026-12-04', p_null: 0.2 },
+      response: {
+        place: 'Hobart',
+        date_from: '2026-12-04',
+        date_to: '2026-12-04',
+        preset: 'true-color',
       },
     };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
+    const parsed = parseMagicAiResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
     expect(parsed.dateFrom).toBeNull();
     expect(parsed.dateTo).toBeNull();
   });
 
   it('extracts and snaps stretch_min, stretch_max, and gamma to slider ranges', () => {
-    const sahara = parseClairicResponse({
-      answers: {
-        place: { value: 'Eye of the Sahara', p_null: 0.01 },
-        visualisation_hint: { value: 'False colour', p_null: 0.02 },
-        stretch_max: { value: 4500, p_null: 0.03 },
-        gamma: { value: 1.75, p_null: 0.04 },
+    const sahara = parseMagicAiResponse({
+      response: {
+        place: 'Eye of the Sahara',
+        preset: 'false-color',
+        stretch_max: 4500,
+        gamma: 1.75,
       },
     }, '2026-12-04', 'False colour Eye of the Sahara, max 4500, gamma 1.75');
     expect(sahara.preset).toBe('false-color');
@@ -264,13 +304,13 @@ describe('parseClairicResponse', () => {
     expect(sahara.vmax).toBe(4500);
     expect(sahara.gamma).toBe(1.75);
 
-    const clamped = parseClairicResponse({
-      answers: {
-        place: { value: 'Barossa Valley', p_null: 0.01 },
-        visualisation_hint: { value: 'NDVI', p_null: 0.02 },
-        stretch_min: { value: 0.8, p_null: 0.05 },
-        stretch_max: { value: -0.2, p_null: 0.05 },
-        gamma: { value: 5, p_null: 0.05 },
+    const clamped = parseMagicAiResponse({
+      response: {
+        place: 'Barossa Valley',
+        preset: 'ndvi',
+        stretch_min: 0.8,
+        stretch_max: -0.2,
+        gamma: 5,
       },
     }, '2026-12-04', 'NDVI over Barossa Valley');
     expect(clamped.vmin).toBe(-0.2);
@@ -278,48 +318,41 @@ describe('parseClairicResponse', () => {
     expect(clamped.gamma).toBe(2);
   });
 
-  it('keeps explicit index over place words and defaults plain views to true-color', () => {
-    const res = {
-      answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
-      },
-    };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
+  it('keeps explicit index over model preset and defaults plain views to true-color', () => {
+    const res = { response: { place: 'Hobart', preset: 'true-color' } };
+    const parsed = parseMagicAiResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
     expect(parsed.preset).toBe('true-color');
     expect(parsed.cloudCoverMax).toBeNull();
 
-    const baRes = {
-      answers: {
-        place: { value: 'Ba River, Fiji', p_null: 0.01 },
-        visualisation_hint: { value: 'NDVI over the Ba river', p_null: 0.05 },
-      },
-    };
-    expect(parseClairicResponse(baRes, '2026-12-04', 'NDVI over the Ba River, Fiji last month').preset).toBe('ndvi');
+    const baRes = { response: { place: 'Ba River, Fiji', preset: 'mndwi' } };
+    expect(parseMagicAiResponse(baRes, '2026-12-04', 'NDVI over the Ba River, Fiji last month').preset).toBe('ndvi');
   });
 
   it('expands a single-day extraction into a ±7 day Sentinel-2 revisit window and clamps to today', () => {
     const res = {
-      answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
-        date_from: { value: '2026-12-02', p_null: 0.05 },
-        date_to: { value: '2026-12-02', p_null: 0.05 },
+      response: {
+        place: 'Hobart',
+        date_from: '2026-12-02',
+        date_to: '2026-12-02',
+        preset: 'true-color',
       },
     };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'Hobart on Dec 2');
+    const parsed = parseMagicAiResponse(res, '2026-12-04', 'Hobart on Dec 2');
     expect(parsed.dateFrom).toBe('2026-11-25');
     expect(parsed.dateTo).toBe('2026-12-04');
   });
 
   it('swaps inverted dates, clamps pre-Sentinel-2 dates, clamps cloud %, and falls back to query text for preset', () => {
     const res = {
-      answers: {
-        place: { value: 'Blue Mountains', p_null: 0.01 },
-        date_from: { value: '2020-02-01', p_null: 0.1 },
-        date_to: { value: '2010-01-01', p_null: 0.1 },
-        max_cloud_cover: { value: 140, p_null: 0.1 },
+      response: {
+        place: 'Blue Mountains',
+        date_from: '2020-02-01',
+        date_to: '2010-01-01',
+        max_cloud_cover: 140,
+        preset: 'true-color',
       },
     };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'wildfire scar in Blue Mountains');
+    const parsed = parseMagicAiResponse(res, '2026-12-04', 'wildfire scar in Blue Mountains');
     expect(parsed).toEqual({
       place: 'Blue Mountains',
       dateFrom: SENTINEL2_MIN_DATE,
@@ -333,14 +366,14 @@ describe('parseClairicResponse', () => {
   });
 
   it('expands one-sided date_from (±14d) or date_to (-30d)', () => {
-    const fromOnly = parseClairicResponse({
-      answers: { date_from: { value: '2026-10-15', p_null: 0.05 } },
+    const fromOnly = parseMagicAiResponse({
+      response: { date_from: '2026-10-15', preset: 'true-color' },
     }, '2026-12-04');
     expect(fromOnly.dateFrom).toBe('2026-10-01');
     expect(fromOnly.dateTo).toBe('2026-10-29');
 
-    const toOnly = parseClairicResponse({
-      answers: { date_to: { value: '2026-10-31', p_null: 0.05 } },
+    const toOnly = parseMagicAiResponse({
+      response: { date_to: '2026-10-31', preset: 'true-color' },
     }, '2026-12-04');
     expect(toOnly.dateFrom).toBe('2026-10-01');
     expect(toOnly.dateTo).toBe('2026-10-31');
@@ -366,14 +399,14 @@ describe('pickBestDay', () => {
     expect(res.group.day).toBe('2026-11-25');
   });
 
-  it('falls back to highest coverage (then clearest) when no 100%-cover day exists', () => {
-    const res = pickBestDay([
-      mk('2026-11-10', 40, 1.0),
-      mk('2026-11-15', 82, 18.0),
-      mk('2026-11-18', 80, 3.0), // within 5% of 82%, much clearer -> winner
-    ]);
-    expect(res.isFullCover).toBe(false);
-    expect(res.group.day).toBe('2026-11-18');
+  it('falls back deterministically to the clearest day within 5% of maximum coverage regardless of input order', () => {
+    const candidates = [
+      mk('2026-11-10', 82, 1.0),  // 8% below max (90%) -> excluded from top cover band
+      mk('2026-11-15', 90, 18.0), // max cover
+      mk('2026-11-18', 86, 3.0),  // within 5% of 90%, clearest -> winner
+    ];
+    expect(pickBestDay(candidates)).toMatchObject({ isFullCover: false, group: { day: '2026-11-18' } });
+    expect(pickBestDay([...candidates].reverse())).toMatchObject({ isFullCover: false, group: { day: '2026-11-18' } });
   });
 
   it('returns null for empty or unusable groups', () => {
@@ -434,9 +467,10 @@ describe('buildMagicFeedbackHref', () => {
 });
 
 describe('MAGIC_PLACEHOLDER & MAGIC_EXAMPLES', () => {
-  it('uses the Noumea September 2019 water index example as placeholder and not in chips', () => {
+  it('uses the Noumea September 2019 water index example as placeholder and includes San Francisco Bay water last year in chips', () => {
     expect(MAGIC_PLACEHOLDER).toBe('e.g. Water index over Noumea in September 2019');
     expect(MAGIC_EXAMPLES).not.toContain('Water index over Noumea in September 2019');
+    expect(MAGIC_EXAMPLES).toContain('Show me the water over San Francisco Bay last year');
   });
 });
 
@@ -464,12 +498,12 @@ describe('worker POST /api/magic-search', () => {
     return {
       AI: {
         run: vi.fn(async () => ({
-          answers: {
-            place: { value: 'Hobart', p_null: 0.01 },
-            date_from: { value: '2026-11-01', p_null: 0.05 },
-            date_to: { value: '2026-11-30', p_null: 0.05 },
-            max_cloud_cover: { value: 10, p_null: 0.08 },
-            visualisation_hint: { value: 'NDVI', p_null: 0.04 },
+          response: {
+            place: 'Hobart',
+            date_from: '2026-11-01',
+            date_to: '2026-11-30',
+            max_cloud_cover: 10,
+            preset: 'ndvi',
           },
         })),
       },
@@ -540,7 +574,7 @@ describe('worker POST /api/magic-search', () => {
     expect(longRes.status).toBe(400);
   });
 
-  it('runs Clairic, returns parsed intent, and serves repeat queries from edge cache', async () => {
+  it('runs Llama 3.3 70B JSON Mode, returns parsed intent, and serves repeat queries from edge cache', async () => {
     const env = makeEnv();
     const ctx = makeCtx();
 
@@ -565,7 +599,7 @@ describe('worker POST /api/magic-search', () => {
       gamma: null,
     });
     expect(env.AI.run).toHaveBeenCalledTimes(1);
-    expect(env.AI.run.mock.calls[0][0]).toBe(CLAIRIC_MODEL);
+    expect(env.AI.run.mock.calls[0][0]).toBe(MAGIC_AI_MODEL);
 
     // Repeat with different casing/spacing -> edge cache HIT, no second AI call.
     const res2 = await worker.fetch(makeReq(prodEndpoint, {
@@ -576,5 +610,41 @@ describe('worker POST /api/magic-search', () => {
     expect(res2.status).toBe(200);
     expect(res2.headers.get('x-magic-cache')).toBe('HIT');
     expect(env.AI.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries once with json_object mode when json_schema mode fails', async () => {
+    const run = vi.fn()
+      .mockRejectedValueOnce(new Error("JSON Mode couldn't be met"))
+      .mockResolvedValueOnce({
+        response: JSON.stringify({
+          place: 'San Francisco Bay',
+          date_from: '2025-01-01',
+          date_to: '2025-12-31',
+          preset: 'mndwi',
+        }),
+      });
+    const env = makeEnv({ AI: { run } });
+    const ctx = makeCtx();
+
+    const res = await worker.fetch(makeReq(prodEndpoint, {
+      origin: 'https://cogniscient.auspatious.com',
+      secFetchSite: 'same-origin',
+      body: { query: 'Show me the water over San Francisco Bay last year', today: '2026-12-04' },
+    }), env, ctx);
+    await ctx.flush();
+
+    expect(res.status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1][1].response_format).toEqual({ type: 'json_object' });
+    expect(await res.json()).toEqual({
+      place: 'San Francisco Bay',
+      dateFrom: '2025-01-01',
+      dateTo: '2025-12-31',
+      cloudCoverMax: null,
+      preset: 'mndwi',
+      vmin: null,
+      vmax: null,
+      gamma: null,
+    });
   });
 });
