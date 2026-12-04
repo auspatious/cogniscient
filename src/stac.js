@@ -21,6 +21,8 @@ export function filterItemsByCloud(items, maxCloud = 100) {
   });
 }
 
+const MAX_LIMIT = 100;
+
 export async function searchItems({
   bbox,
   dateFrom,
@@ -34,7 +36,7 @@ export async function searchItems({
     collections: [collection],
     bbox,
     datetime: `${dateFrom}T00:00:00Z/${dateTo}T23:59:59Z`,
-    limit,
+    limit: Math.max(1, Math.min(limit, MAX_LIMIT)),
     sortby: [{ field: 'properties.datetime', direction: 'desc' }],
   };
   if (typeof cloudCoverMax === 'number' && cloudCoverMax < 100) {

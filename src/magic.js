@@ -3,9 +3,14 @@
  * Worker (`/api/magic-search`) and the browser app (`src/main.js`).
  */
 
+import { SELECTABLE_PRESET_IDS, PRESET_BY_ID, vizRangesForPreset } from './presets.js';
+
 export const MAX_MAGIC_QUERY_LEN = 240;
 export const SENTINEL2_MIN_DATE = '2015-06-23';
 export const CLAIRIC_MODEL = '@cf/cloudflare/clairic';
+
+export const MAGIC_PRESETS = SELECTABLE_PRESET_IDS;
+const MAGIC_PRESETS_SET = new Set(MAGIC_PRESETS);
 
 const ALLOWED_PROD_ORIGINS = new Set(['https://cogniscient.auspatious.com']);
 const ALLOWED_WORKERS_DEV_HOST_RE = /^(?:[a-z0-9-]+-)?image-exporter\.alex-e5b\.workers\.dev$/;
@@ -50,33 +55,49 @@ export function isAllowedMagicOrigin(request, requestUrl) {
   return false;
 }
 
-/** Builds the typed schema payload for Cloudflare Workers AI `@cf/cloudflare/clairic`. */
+/**
+ * Builds the typed schema payload for Cloudflare Workers AI
+ * `@cf/cloudflare/clairic`. Uses a single `text` field (`place`) and an `enum`
+ * field (`preset`) so Clairic resolves everything in 2 fast passes.
+ */
 export function buildClairicPayload(query, todayIso) {
+  const y = Number(todayIso.slice(0, 4));
+  const m = Number(todayIso.slice(5, 7));
+  const lastY = y - 1;
+  const prevY = m === 1 ? y - 1 : y;
+  const prevM = m === 1 ? 12 : m - 1;
+  const prevM2 = String(prevM).padStart(2, '0');
+  const prevLastDay = String(daysInMonth(prevY, prevM)).padStart(2, '0');
+  const lastJulyY = m > 7 ? y : lastY;
+
   return {
     model: 'clairic',
     reference_date: todayIso,
-    state: `Today is ${todayIso}. Satellite imagery request: ${query}`,
+    // Keep `state` to the user's query only (never plant `todayIso` in `state`,
+    // or Clairic's date extractor echoes today's date on relative phrases).
+    state: query,
     fields: {
       place: {
         type: 'text',
-        instructions: 'Geocoder-friendly geographic location name only (e.g. "Hobart", "Snowbird, Utah", "Ba River, Fiji", "Eye of the Sahara") — exclude prepositions like "in", "for", or "over" and exclude any dates, months, years, or timeframes',
+        instructions: 'Geocoder-friendly geographic location name only (e.g. "Hobart", "San Francisco Bay", "Snowbird, Utah", "Ba River, Fiji", "Eye of the Sahara") — exclude prepositions like "in", "for", or "over" and exclude any dates, months, years, or timeframes',
       },
       date_from: {
         type: 'date',
-        instructions: 'First day (YYYY-MM-DD) of an explicit requested date or period resolved relative to today (e.g. "Jan 2019" -> 2019-01-01, "October this year" -> YYYY-10-01, "last month" -> 1st of previous month, "2020" -> 2020-01-01). Return null if no explicit date or period is mentioned or for "most recent"/"latest" — never return today unless the user explicitly asked for today',
+        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "June 2023" -> 2023-06-01, "last July" -> ${lastJulyY}-07-01, "October this year" -> ${y}-10-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01, "last month" -> ${prevY}-${prevM2}-01). Return null when no time or date is mentioned or for "most recent"/"latest"`,
       },
       date_to: {
         type: 'date',
-        instructions: 'Last day (YYYY-MM-DD) of an explicit requested date or period resolved relative to today (e.g. "Jan 2019" -> 2019-01-31, "October this year" -> YYYY-10-31, "last month" -> last day of previous month, "2020" -> 2020-12-31). Return null if no explicit date or period is mentioned or for "most recent"/"latest" — never return today unless the user explicitly asked for today or an open period ending now',
+        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "June 2023" -> 2023-06-30, "last July" -> ${lastJulyY}-07-31, "October this year" -> ${y}-10-31, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}, "last month" -> ${prevY}-${prevM2}-${prevLastDay}). Return null when no time or date is mentioned or for "most recent"/"latest"`,
       },
       max_cloud_cover: {
         type: 'number',
         integer: true,
         instructions: 'Explicit maximum cloud cover percentage 0 to 100 only if a specific percentage is mentioned (e.g. "under 20% clouds" -> 20). Return null for general words like "clear" or "cloud-free"',
       },
-      visualisation_hint: {
-        type: 'text',
-        instructions: 'Any spectral index, band, or theme requested such as NDVI, NBR, MNDWI, NDWI, NDBI, NDMI, NDRE, false colour, burn scar, wildfire, flood, water, vegetation, crops, drought, urban, or null if not mentioned',
+      preset: {
+        type: 'enum',
+        enum: MAGIC_PRESETS,
+        instructions: 'Spectral preset if requested: "mndwi" for MNDWI, water index, flooding, or asking to show/highlight water (e.g. "Show me the water over San Francisco Bay"); "ndwi" only for explicit NDWI; "ndvi" for NDVI, vegetation, crops; "nbr" for NBR, burn scar, wildfire, bushfire; "false-color" for false colour / NIR / infrared; "ndbi" for NDBI / urban / built-up; "ndmi" for NDMI / moisture / drought; "ndre" for NDRE / chlorophyll / red edge; "single" for single band / grayscale; "true-color" for natural RGB or plain views. Return null or "true-color" when no spectral analysis is requested — do not pick a spectral index just because a place name contains "Bay", "River", "Harbour", "City", or "Forest"',
       },
       stretch_min: {
         type: 'number',
@@ -100,6 +121,7 @@ const EXPLICIT_PRESET_RULES = [
   [/\bnbr\b|burn[\s-]?scar|burn[\s-]?severity|bushfire|wildfire/i, 'nbr'],
   [/\bmndwi\b|flood(?:ing|ed)?|inundat/i, 'mndwi'],
   [/\bndwi\b/i, 'ndwi'],
+  [/water[\s-]?index/i, 'mndwi'],
   [/\bndre\b|chlorophyll|red[\s-]?edge/i, 'ndre'],
   [/\bndmi\b|moisture[\s-]?stress|water[\s-]?stress|drought/i, 'ndmi'],
   [/\bndvi\b|vegetation[\s-]?health/i, 'ndvi'],
@@ -109,30 +131,6 @@ const EXPLICIT_PRESET_RULES = [
   [/single[\s-]?band|grayscale|greyscale|monochrome/i, 'single'],
 ];
 
-// Loose natural-language themes — ONLY applied to Clairic's extracted
-// `visualisation_hint` (never the raw query, where words like "river",
-// "harbour", "city", "forest", or "green" often belong to the place name).
-const THEME_PRESET_RULES = [
-  [/burn|fire|char/i, 'nbr'],
-  [/wetland|coast|estuar|harbour|harbor|river|lake|water/i, 'mndwi'],
-  [/moisture/i, 'ndmi'],
-  [/vegetat|forest|green|crop|farm|agricult|bushland|canopy|pasture/i, 'ndvi'],
-  [/urban|city|suburb|development|concrete/i, 'ndbi'],
-  [/photo/i, 'true-color'],
-];
-
-/** Maps a Clairic `visualisation_hint` to a Cogniscient preset ID (explicit first, then themes). */
-export function mapPresetHint(hint) {
-  if (!hint || typeof hint !== 'string') return null;
-  for (const [re, id] of EXPLICIT_PRESET_RULES) {
-    if (re.test(hint)) return id;
-  }
-  for (const [re, id] of THEME_PRESET_RULES) {
-    if (re.test(hint)) return id;
-  }
-  return null;
-}
-
 /** Extracts only unambiguous spectral/visualisation requests from a raw user query. */
 export function mapExplicitPreset(query) {
   if (!query || typeof query !== 'string') return null;
@@ -140,6 +138,14 @@ export function mapExplicitPreset(query) {
     if (re.test(query)) return id;
   }
   return null;
+}
+
+/** Validates an enum preset value returned by Clairic (exact ID or explicit index name). */
+export function normalizePresetId(val) {
+  if (!val || typeof val !== 'string') return null;
+  const trimmed = val.trim().toLowerCase();
+  if (MAGIC_PRESETS_SET.has(trimmed)) return trimmed;
+  return mapExplicitPreset(val);
 }
 
 /**
@@ -168,7 +174,7 @@ export function placeQueryVariants(place) {
   return out;
 }
 
-const RECENCY_ONLY_RE = /\b(?:most\s+recent|latest|newest|current)\b/i;
+const EXPLICIT_TODAY_RE = /\b(?:today|right\s+now)\b/i;
 
 function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -186,6 +192,24 @@ function addDaysIso(iso, days) {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Computes a focused `[dateFrom, dateTo]` window (±`halfWindowDays`, default 15)
+ * around a selected `day`, clamped to `[minDate, maxDate]`. Used when Magic
+ * Search picks a single clear day from a wide range (such as a full year) so
+ * the When panel stays centered on that date and subsequent viewport searches
+ * never truncate it away.
+ */
+export function narrowDateWindow(day, minDate, maxDate, halfWindowDays = 15) {
+  let dateFrom = addDaysIso(day, -halfWindowDays);
+  let dateTo = addDaysIso(day, halfWindowDays);
+  if (minDate && dateFrom < minDate) dateFrom = minDate;
+  if (dateFrom < SENTINEL2_MIN_DATE) dateFrom = SENTINEL2_MIN_DATE;
+  if (maxDate && dateTo > maxDate) dateTo = maxDate;
+  if (dateFrom > day) dateFrom = day;
+  if (dateTo < day) dateTo = day;
+  return { dateFrom, dateTo };
 }
 
 /**
@@ -230,8 +254,6 @@ function acceptedValue(answer) {
   return answer.value;
 }
 
-const INDEX_PRESETS = new Set(['ndvi', 'ndbi', 'mndwi', 'ndwi', 'ndmi', 'ndre', 'nbr']);
-
 function clampStep(val, min, max, step) {
   if (typeof val !== 'number' || !Number.isFinite(val)) return null;
   const clamped = Math.max(min, Math.min(max, val));
@@ -251,10 +273,11 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
 
   let rawFrom = acceptedValue(answers.date_from);
   let rawTo = acceptedValue(answers.date_to);
-  // Guard against Clairic echoing the "Today is YYYY-MM-DD" context line when
-  // the user only asked for "most recent" / "latest" with no explicit date.
+  // Guard against Clairic echoing `reference_date` (`todayIso`) as a single-day
+  // result unless the user explicitly asked for "today" or that exact date.
+  const askedForToday = EXPLICIT_TODAY_RE.test(fallbackQuery) || fallbackQuery.includes(todayIso);
   if (
-    RECENCY_ONLY_RE.test(fallbackQuery)
+    !askedForToday
     && rawFrom === todayIso
     && (!rawTo || rawTo === todayIso)
   ) {
@@ -269,11 +292,13 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
     cloudCoverMax = Math.max(0, Math.min(100, Math.round(rawCloud)));
   }
 
-  const rawHint = acceptedValue(answers.visualisation_hint);
-  const preset = mapExplicitPreset(fallbackQuery) ?? mapPresetHint(rawHint) ?? 'true-color';
+  const preset = mapExplicitPreset(fallbackQuery)
+    ?? normalizePresetId(acceptedValue(answers.preset))
+    ?? 'true-color';
 
-  const isIndex = INDEX_PRESETS.has(preset);
-  const [lo, hi, step] = isIndex ? [-1, 1, 0.01] : [0, 15000, 50];
+  const ranges = vizRangesForPreset(preset);
+  const [lo, hi, step] = ranges.vmin;
+  const [gLo, gHi, gStep] = ranges.gamma;
   let vmin = clampStep(acceptedValue(answers.stretch_min), lo, hi, step);
   let vmax = clampStep(acceptedValue(answers.stretch_max), lo, hi, step);
   if (vmin != null && vmax != null && vmin > vmax) [vmin, vmax] = [vmax, vmin];
@@ -281,15 +306,16 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
     vmin = null;
     vmax = null;
   }
-  const gamma = clampStep(acceptedValue(answers.gamma), 0.05, 2, 0.05);
+  const gamma = clampStep(acceptedValue(answers.gamma), gLo, gHi, gStep);
 
   return { place, dateFrom, dateTo, cloudCoverMax, preset, vmin, vmax, gamma };
 }
 
 /**
  * Picks the clearest 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`,
- * breaking ties by most recent date. If no day achieves 100% coverage, falls
- * back to the highest-coverage (then lowest-cloud) day.
+ * breaking ties by most recent date. If no day achieves 100% coverage, picks
+ * the clearest day within 5 percentage points of the highest available
+ * coverage (breaking ties by higher coverage, then most recent date).
  */
 export function pickBestDay(itemsByDay) {
   if (!Array.isArray(itemsByDay) || !itemsByDay.length) return null;
@@ -305,14 +331,12 @@ export function pickBestDay(itemsByDay) {
     return { group: fullCover[0], isFullCover: true };
   }
 
-  const sorted = [...usable].sort((a, b) => {
-    const covDiff = coverOf(b) - coverOf(a);
-    if (Math.abs(covDiff) > 5) return covDiff;
-    const cloudDiff = cloudOf(a) - cloudOf(b);
-    if (cloudDiff !== 0) return cloudDiff;
-    return b.day.localeCompare(a.day);
-  });
-  return { group: sorted[0], isFullCover: false };
+  const maxCover = Math.max(...usable.map(coverOf));
+  const topCoverBand = usable.filter((g) => coverOf(g) >= maxCover - 5);
+  topCoverBand.sort(
+    (a, b) => (cloudOf(a) - cloudOf(b)) || (coverOf(b) - coverOf(a)) || b.day.localeCompare(a.day),
+  );
+  return { group: topCoverBand[0], isFullCover: false };
 }
 
 /**
@@ -344,4 +368,239 @@ export function fitBoxUnderLimit(bbox, { maxKm2 = 2500, minSpanDeg = 0.05 } = {}
   s = Math.max(-85, midLat - spanLat / 2);
   n = Math.min(85, midLat + spanLat / 2);
   return [w, s, e, n];
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatDateSpan(dateFrom, dateTo, isDefaultDates) {
+  if (isDefaultDates) return 'last 30 days';
+  const y1 = Number(dateFrom.slice(0, 4));
+  const m1 = Number(dateFrom.slice(5, 7));
+  const d1 = Number(dateFrom.slice(8, 10));
+  const y2 = Number(dateTo.slice(0, 4));
+  const m2 = Number(dateTo.slice(5, 7));
+  const d2 = Number(dateTo.slice(8, 10));
+  if (y1 === y2 && m1 === 1 && d1 === 1 && m2 === 12 && d2 === 31) {
+    return String(y1);
+  }
+  if (y1 === y2 && m1 === m2 && d1 === 1 && d2 === daysInMonth(y1, m1)) {
+    return `${MONTH_NAMES[m1 - 1]} ${y1}`;
+  }
+  return `${dateFrom} to ${dateTo}`;
+}
+
+/**
+ * Formats a concise human-readable summary of what Magic Search understood
+ * (e.g. `"San Francisco Bay · Jun 2023 · MNDWI"` or `"Hobart · last 30 days"`),
+ * shown in the modal status while searching and logged in the Activity log.
+ */
+export function formatMagicPlanLabel({
+  label,
+  dateFrom,
+  dateTo,
+  isDefaultDates = false,
+  preset = 'true-color',
+  cloudCoverMax = null,
+}) {
+  const presetLabel = preset && preset !== 'true-color'
+    ? (PRESET_BY_ID.get(preset)?.shortLabel ?? preset.toUpperCase())
+    : '';
+  const cloudPart = typeof cloudCoverMax === 'number' && cloudCoverMax < 100
+    ? `≤${cloudCoverMax}% cloud`
+    : '';
+  return [
+    label || 'Current area',
+    formatDateSpan(dateFrom, dateTo, isDefaultDates),
+    cloudPart,
+    presetLabel,
+  ].filter(Boolean).join(' · ');
+}
+
+/**
+ * Pure, dependency-injected Magic Search pipeline:
+ *   1. Parse natural-language query via `fetchIntent`
+ *   2. Validate dates against Sentinel-2 archive bounds
+ *   3. Geocode `place` (or reuse `fallbackBox()`)
+ *   4. Query STAC (single fast 100-item call, or clear-sky + fallback for >60d)
+ *   5. Pick the clearest 100%-cover day (`pickBestDay`) and narrow wide spans
+ *
+ * Performs zero UI/map mutations so failed or aborted searches leave app state
+ * completely untouched.
+ */
+export async function resolveMagicSearch({
+  query,
+  today,
+  defaultDates,
+  defaultCloudCoverMax = 100,
+  collection,
+  fallbackBox,
+  fetchIntent,
+  searchPlaces,
+  searchItems,
+  filterItemsByCloud,
+  groupByDay,
+  onStatus,
+  signal,
+}) {
+  const data = await fetchIntent(query, today, signal);
+  if (signal?.aborted) return null;
+
+  const isDefaultDates = !data.dateFrom && !data.dateTo;
+  const nextDateFrom = data.dateFrom || defaultDates.dateFrom;
+  const nextDateTo = data.dateTo || defaultDates.dateTo;
+  if (nextDateTo < SENTINEL2_MIN_DATE) {
+    throw new Error(`Sentinel-2 imagery starts on ${SENTINEL2_MIN_DATE} — no scenes exist for ${nextDateFrom} to ${nextDateTo}.`);
+  }
+  if (nextDateFrom > today) {
+    throw new Error(`No Sentinel-2 scenes exist yet for future dates (${nextDateFrom} to ${nextDateTo}).`);
+  }
+
+  const nextPreset = data.preset || 'true-color';
+  const nextCloudCoverMax = typeof data.cloudCoverMax === 'number'
+    ? data.cloudCoverMax
+    : defaultCloudCoverMax;
+
+  let targetBox = null;
+  let chosenLabel = data.place || '';
+  if (data.place) {
+    onStatus?.(`Finding ${data.place}…`);
+    let found = [];
+    for (const variant of placeQueryVariants(data.place)) {
+      found = await searchPlaces(variant, signal);
+      if (signal?.aborted) return null;
+      if (found.length) break;
+    }
+    if (!found.length) {
+      throw new Error(`Couldn't find "${data.place}". Try a nearby city or landmark.`);
+    }
+    chosenLabel = found[0].title || found[0].label || data.place;
+    targetBox = fitBoxUnderLimit(found[0].bbox);
+  } else {
+    targetBox = fallbackBox?.() ?? null;
+    if (!targetBox) {
+      throw new Error('Mention a place (like "Hobart" or "Barossa Valley") or zoom in first.');
+    }
+  }
+
+  const planLabel = formatMagicPlanLabel({
+    label: chosenLabel,
+    dateFrom: nextDateFrom,
+    dateTo: nextDateTo,
+    isDefaultDates,
+    preset: nextPreset,
+    cloudCoverMax: data.cloudCoverMax,
+  });
+  onStatus?.(`Searching ${planLabel}…`);
+
+  const spanDays = Math.round(
+    (Date.parse(`${nextDateTo}T00:00:00Z`) - Date.parse(`${nextDateFrom}T00:00:00Z`)) / 86400_000,
+  );
+  const isWideRange = spanDays > 60;
+
+  const evaluate = (rawItems) => {
+    const filtered = filterItemsByCloud(rawItems, nextCloudCoverMax);
+    const grouped = groupByDay(filtered, targetBox);
+    return { filtered, grouped, picked: pickBestDay(grouped) };
+  };
+
+  let allItems = [];
+  let items = [];
+  let itemsByDay = [];
+  let picked = null;
+
+  if (isWideRange) {
+    // Wide timeframe (e.g. a full year): run one fast clear-sky call (<= 20%
+    // cloud, limit 100) and fall back to one unfiltered call only if no
+    // 100%-cover day is found.
+    const clearCap = Math.min(nextCloudCoverMax, 20);
+    allItems = await searchItems({
+      bbox: targetBox,
+      dateFrom: nextDateFrom,
+      dateTo: nextDateTo,
+      cloudCoverMax: clearCap,
+      collection,
+      limit: 100,
+      signal,
+    });
+    if (signal?.aborted) return null;
+
+    ({ filtered: items, grouped: itemsByDay, picked } = evaluate(allItems));
+
+    if ((!picked || !picked.isFullCover) && clearCap < nextCloudCoverMax) {
+      const fallbackItems = await searchItems({
+        bbox: targetBox,
+        dateFrom: nextDateFrom,
+        dateTo: nextDateTo,
+        cloudCoverMax: nextCloudCoverMax < 100 ? nextCloudCoverMax : undefined,
+        collection,
+        limit: 100,
+        signal,
+      });
+      if (signal?.aborted) return null;
+
+      const fb = evaluate(fallbackItems);
+      if (
+        fb.picked
+        && (!picked || fb.picked.isFullCover || (fb.picked.group.coverage ?? 0) > (picked.group.coverage ?? 0))
+      ) {
+        allItems = fallbackItems;
+        items = fb.filtered;
+        itemsByDay = fb.grouped;
+        picked = fb.picked;
+      }
+    }
+  } else {
+    allItems = await searchItems({
+      bbox: targetBox,
+      dateFrom: nextDateFrom,
+      dateTo: nextDateTo,
+      collection,
+      limit: 100,
+      signal,
+    });
+    if (signal?.aborted) return null;
+
+    ({ filtered: items, grouped: itemsByDay, picked } = evaluate(allItems));
+  }
+
+  if (!picked) {
+    throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
+  }
+
+  const best = picked.group;
+  const { dateFrom, dateTo } = isWideRange
+    ? narrowDateWindow(best.day, nextDateFrom, nextDateTo)
+    : { dateFrom: nextDateFrom, dateTo: nextDateTo };
+  if (isWideRange) {
+    allItems = allItems.filter((it) => {
+      const d = it.properties?.datetime?.slice(0, 10);
+      return !d || (d >= dateFrom && d <= dateTo);
+    });
+    items = filterItemsByCloud(allItems, nextCloudCoverMax);
+    itemsByDay = groupByDay(items, targetBox);
+  }
+
+  const vizOverrides = {
+    ...(typeof data.vmin === 'number' ? { vmin: data.vmin } : {}),
+    ...(typeof data.vmax === 'number' ? { vmax: data.vmax } : {}),
+    ...(typeof data.gamma === 'number' ? { gamma: data.gamma } : {}),
+  };
+
+  return {
+    intent: data,
+    chosenLabel,
+    planLabel,
+    targetBox,
+    dateFrom,
+    dateTo,
+    cloudCoverMax: nextCloudCoverMax,
+    preset: nextPreset,
+    vizOverrides: Object.keys(vizOverrides).length ? vizOverrides : null,
+    allItems,
+    items,
+    itemsByDay,
+    best,
+    isFullCover: picked.isFullCover,
+    isWideRange,
+  };
 }

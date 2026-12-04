@@ -29,36 +29,51 @@ behaviour should update this file in the same commit. No drift!
      automatically again if the box is cleared).
    - **Magic Search**: a separate natural-language search modal powered by
      Cloudflare Workers AI (`@cf/cloudflare/clairic`) via `POST /api/magic-search`
-     (`src/magic.js` + `src/ui/magic-search.js`). On fresh visits (when the
-     URL has no `bbox`/`datetime` and the `cogniscient_magic_dismissed=1`
-     cookie is not set), the modal opens automatically with clickable
-     example chips, a **Feedback** link (`mailto:cogniscient@auspatious.com`,
-     pre-filled with the active search query and status/error), a **"Don't
-     show this again"** checkbox (saved in a 1-year `SameSite=Lax` cookie),
-     and a **"Let me do it myself"** button. A warm-gold sparkle button
-     (`#magic-btn`) tucked right beside the top-left Place search reopens
-     Magic Search anytime regardless of the cookie. Submitting a query
-     extracts place, timeframe, cloud cover cap, spectral preset
-     (`NDVI`, `NBR`, `MNDWI`, etc., defaulting to True colour RGB when no
-     analysis is specified — explicit index names always take precedence
-     over place-name words like "River" or "Harbour"), and optional display
-     stretch (`stretch_min`, `stretch_max`, `gamma`) directly via Clairic
-     (passing `reference_date` anchored to the user's local calendar date so
-     relative and month/year expressions resolve cleanly), visibly applies
-     those settings to the **When** and **What** controls (resetting omitted
-     date/cloud filters back to defaults so prior searches never stick),
-     geocodes the place (retrying preposition forms like
+     (`src/magic.js` + `src/ui/magic-search.js`, sharing preset/range definitions
+     via `src/presets.js`). On fresh visits (when the URL has no
+     `bbox`/`datetime` and the `cogniscient_magic_dismissed=1` cookie is not
+     set), the modal opens automatically with an inline clear (`×`) button
+     inside the search input, clickable example chips (including
+     `"Show me the water over San Francisco Bay in June 2023"`), a
+     **Feedback** link (`mailto:cogniscient@auspatious.com`, pre-filled with
+     the active search query and status/error), a **"Don't show this again"**
+     checkbox (saved in a 1-year `SameSite=Lax` cookie), and a **"Let me do
+     it myself"** button; closing via `×`, `Escape`, backdrop tap, or **"Let
+     me do it myself"** aborts any in-flight search cleanly. A warm-gold
+     sparkle button (`#magic-btn`) tucked right beside the top-left Place
+     search reopens Magic Search anytime regardless of the cookie. Submitting
+     a query runs `resolveMagicSearch()`: it extracts place, timeframe, cloud
+     cover cap, spectral preset (`enum` covering `SELECTABLE_PRESET_IDS`,
+     defaulting to True colour RGB when no analysis is specified — explicit
+     index names always take precedence over place-name words like "Bay",
+     "River", or "Harbour"), and optional display stretch (`stretch_min`,
+     `stretch_max`, `gamma`) directly via Clairic (passing only the user's raw
+     query in `state` with `reference_date` anchored to the user's local
+     calendar date, using a single `text` field + `enum` preset for fast 2-pass
+     extraction, and dropping accidental single-day `today` echoes unless the
+     query explicitly asks for today/that date), displays the resolved
+     plan (`formatMagicPlanLabel()`) in the modal status and Activity log,
+     visibly applies those settings to the **When** and **What** controls
+     (resetting omitted date/cloud filters back to defaults so prior searches
+     never stick), geocodes the place (retrying preposition forms like
      `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box safely
-     under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there, searches STAC
-     (using a higher item limit for ranges over 60 days and rejecting wholly
-     pre-Sentinel-2 or future ranges with a clear error), and automatically
-     loads the clearest 100%-coverage image (`pickBestDay()`, lowest cloud
-     cover with most-recent tie-break; explicit dates and cloud percentages
-     are only applied when requested, keeping default 30-day / 100% Max clouds
+     under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there (skipping the
+     redundant synthetic `moveend` STAC search for normal `<= 60`-day
+     ranges), searches STAC (keeping per-request `limit <= 100` to stay
+     safely under Earth Search's payload cap — using a single `<= 20%`
+     clear-sky pass with an unfiltered fallback for ranges over 60 days —
+     while rejecting wholly pre-Sentinel-2 or future ranges with a clear
+     error), and automatically loads the clearest 100%-coverage image
+     (`pickBestDay()`, strictly prioritising full cover and lowest cloud
+     cover with most-recent tie-break; for wide ranges over 60 days, centers
+     the **When** panel on a ±15-day window around the chosen day inside the
+     requested period via `narrowDateWindow()` so subsequent viewport
+     searches never drop it; explicit dates and cloud percentages are only
+     applied when requested, keeping default 30-day / 100% Max clouds
      controls untouched otherwise).
-     All fallible steps (Clairic parsing, geocoding, STAC
-     search, and scene availability) complete before any map, box, filter,
-     or preview state is mutated, so failed searches leave the current view
+     All fallible steps (Clairic parsing, geocoding, STAC search, and scene
+     availability) complete before any map, box, filter, or preview state is
+     mutated, so failed or cancelled searches leave the current view
      completely untouched.
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
@@ -246,8 +261,12 @@ behaviour should update this file in the same commit. No drift!
 - **Range reads only**: compute pixel windows from the COG geotransform;
   never fetch whole files.
 - **Size warning**: before fetching, show an estimated download size
-  ("fetches ~X MB" - raw fetch traffic, not output file size) with a
-  soft-warning tier, and a hard limit of 10,000 km² for the drawn box.
+  ("fetches ~X MB" — wire-compressed Sentinel-2 COG fetch traffic computed by
+  `estimateBytes()` in `size-estimate.js` from the intersecting `renderItems`
+  count, active unique bands' native 10 m/20 m/60 m GSDs snapped to
+  power-of-2 COG overviews, Deflate uint16 density, and modest multi-tile seam
+  overlap + header overhead, not output file size) with a soft-warning tier,
+  and a hard limit of 10,000 km² for the drawn box.
 - **Cache keying**: the scene cache key includes day, bbox, target width,
   vizMode, the active bands for that mode, and the contributing item IDs, so
   any change that alters the mosaic (including cloud-filter changes)
@@ -279,8 +298,8 @@ behaviour should update this file in the same commit. No drift!
   when turning off; gently tilts to `45°` when turning back on while flat
   and zoomed in `>= 8`). Local UI state only, not part of the URL.
 - **Secret 3D sky clouds** (OFF by default, toggled via a tiny `24×24 px`
-  cloud button tucked quietly above the bottom-left scalebar — or auto-on
-  with `?clouds3d=1`): zero extra data is fetched while off. Turning it on
+  cloud button tucked quietly above the bottom-right `(i)` attribution dot —
+  or auto-on with `?clouds3d=1`): zero extra data is fetched while off. Turning it on
   lazily fetches each scene's 20 m `scl` asset (`fetchSclGrid()` /
   nearest-neighbour `warpSclInto()` in `export.js`), builds multi-scale
   cumulus dome heightfields + cirrus density (`buildCloudFields()` in
@@ -298,7 +317,9 @@ behaviour should update this file in the same commit. No drift!
   (open eye when visible, slashed eye when hidden) toggles the preview
   overlay visibility without discarding the cached fetch or re-fetching; it
   stays hidden until a preview is loaded. Local UI state only, not part of
-  the URL. MapLibre's zoom, compass, scale, and attribution controls plus a
+  the URL. MapLibre's zoom, compass, scale, and compact attribution (always
+  minimised to its dark-glass `(i)` dot by default on both desktop and mobile
+  until tapped) controls plus a
   custom Safari-safe locate toggle (`createLocateControl()` in `map.js` —
   first click locates, zooms/morphs there via `jumpToWithVfx()` when
   `zoom > 6` or `flyTo()` when zoomed out, and shows a user-location dot;

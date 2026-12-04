@@ -22,7 +22,8 @@ import { createMobileSheet } from './ui/mobile-sheet.js';
 import { createTopTray } from './ui/top-tray.js';
 import { createMagicSearch, SPARKLE_ICON } from './ui/magic-search.js';
 import { computeInsetBbox } from './view-bbox.js';
-import { SENTINEL2_MIN_DATE, pickBestDay, fitBoxUnderLimit, placeQueryVariants } from './magic.js';
+import { resolveMagicSearch } from './magic.js';
+import { PRESET_BY_ID } from './presets.js';
 import { buildStacProvenance } from './stac-provenance.js';
 import { log, onLog } from './log.js';
 import { parseParams, buildParams, urlStateToPatch } from './url-state.js';
@@ -101,7 +102,7 @@ subscribe(() => {
 // 3D terrain toggle (enabled by default; local UI state only).
 let terrainEnabled = true;
 // Secret 3D sky clouds toggle — OFF by default so normal previews never fetch
-// SCL. Lives as a tiny button tucked right above the bottom-left scalebar.
+// SCL. Lives as a tiny button tucked right above the bottom-right (i) dot.
 let cloudsEnabled = initialClouds3D();
 let cloudsLoading = false;
 function cloudsActive() {
@@ -193,8 +194,9 @@ async function ensureSclForCurrentCache() {
   }
 }
 
-// Add scalebar first, then the tiny secret cloud button — MapLibre inserts
-// bottom-left controls bottom-up, so the cloud button sits directly above it.
+// Add bottom-left scalebar and tuck the tiny secret cloud button into
+// bottom-right — MapLibre inserts bottom controls bottom-up, so adding it
+// after AttributionControl places it directly above the (i) attribution dot.
 addScaleControl(map);
 map.addControl({
   onAdd() {
@@ -229,7 +231,7 @@ map.addControl({
     cloudsBtn?.parentElement?.remove();
     cloudsBtn = null;
   },
-}, 'bottom-left');
+}, 'bottom-right');
 cloudLayer.setEnabled(cloudsActive());
 
 // Toggle button for hiding/showing the preview overlay without discarding the
@@ -339,7 +341,12 @@ const placeSearch = renderPlaceSearch(document.getElementById('map-search'), {
 });
 subscribe((s) => placeSearch.setCompact(!!s.drawnBbox));
 
-const magicSearch = createMagicSearch({ onSearch: runMagicSearch });
+const magicSearch = createMagicSearch({
+  onSearch: runMagicSearch,
+  onCancel: () => {
+    magicSearchAbort?.abort();
+  },
+});
 const magicBtn = document.getElementById('magic-btn');
 if (magicBtn) {
   magicBtn.innerHTML = SPARKLE_ICON;
@@ -388,7 +395,14 @@ map.on('load', () => {
   }
   runSearch();
 });
-map.on('moveend', () => runSearch(true));
+map.on('moveend', (e) => {
+  if (!e?.originalEvent && skipMoveSearchUntil > Date.now()) {
+    skipMoveSearchUntil = 0;
+    return;
+  }
+  skipMoveSearchUntil = 0;
+  runSearch(true);
+});
 
 /* ── STAC search ──────────────────────────────────────────────────────── */
 
@@ -397,6 +411,7 @@ let searchAbort = null;
 let searchTimer = null;
 let magicSearchActive = false;
 let magicSearchAbort = null;
+let skipMoveSearchUntil = 0;
 async function runSearch(debounce = false) {
   if (magicSearchActive) return;
   if (debounce) {
@@ -453,6 +468,25 @@ function localTodayIso(now = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+async function fetchMagicIntent(query, today, signal) {
+  const res = await fetch('/api/magic-search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, today }),
+    signal,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new Error(data?.error || 'Magic search is unavailable right now.');
+  }
+  return data;
+}
+
 async function runMagicSearch(query, { onStatus } = {}) {
   magicSearchActive = true;
   clearTimeout(searchTimer);
@@ -461,131 +495,73 @@ async function runMagicSearch(query, { onStatus } = {}) {
   const controller = new AbortController();
   magicSearchAbort = controller;
   try {
-    const today = localTodayIso();
-    const res = await fetch('/api/magic-search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, today }),
-      signal: controller.signal,
-    });
-
-    let data = null;
-    try {
-      data = await res.json();
-    } catch {
-      data = null;
-    }
-    if (!res.ok) {
-      throw new Error(data?.error || 'Magic search is unavailable right now.');
-    }
-
-    // Compute target filters locally — do not mutate app state, map, box, or
-    // preview until geocoding, STAC search, and day selection all succeed.
-    const defaults = defaultDateRange();
-    const nextDateFrom = data.dateFrom || defaults.dateFrom;
-    const nextDateTo = data.dateTo || defaults.dateTo;
-    if (nextDateTo < SENTINEL2_MIN_DATE) {
-      throw new Error(`Sentinel-2 imagery starts on ${SENTINEL2_MIN_DATE} — no scenes exist for ${nextDateFrom} to ${nextDateTo}.`);
-    }
-    if (nextDateFrom > today) {
-      throw new Error(`No Sentinel-2 scenes exist yet for future dates (${nextDateFrom} to ${nextDateTo}).`);
-    }
-    const nextPreset = data.preset || 'true-color';
-    const nextCloudCoverMax = typeof data.cloudCoverMax === 'number'
-      ? data.cloudCoverMax
-      : DEFAULT_STATE.cloudCoverMax;
-
-    let targetBox = null;
-    let chosenLabel = data.place || '';
-    if (data.place) {
-      onStatus?.(`Finding ${data.place}…`);
-      let found = [];
-      for (const variant of placeQueryVariants(data.place)) {
-        found = await searchPlaces(variant, controller.signal);
-        if (found.length) break;
-      }
-      if (!found.length) {
-        throw new Error(`Couldn't find "${data.place}". Try a nearby city or landmark.`);
-      }
-      chosenLabel = found[0].title || found[0].label || data.place;
-      targetBox = fitBoxUnderLimit(found[0].bbox);
-    } else if (state.drawnBbox) {
-      targetBox = state.drawnBbox;
-    } else if (map.getZoom() >= state.minSearchZoom) {
-      const rect = map.getContainer().getBoundingClientRect();
-      targetBox = computeInsetBbox({
-        width: rect.width,
-        height: rect.height,
-        topInset: mobileSheet.getTopInsetForView(),
-        bottomInset: mobileSheet.getBottomInsetForView(),
-        fraction: 0.7,
-        unproject: (pt) => map.unproject(pt),
-      });
-    } else {
-      throw new Error('Mention a place (like "Hobart" or "Barossa Valley") or zoom in first.');
-    }
-
-    onStatus?.(`Finding clearest view of ${chosenLabel || 'area'}…`);
-    const spanDays = Math.round(
-      (Date.parse(`${nextDateTo}T00:00:00Z`) - Date.parse(`${nextDateFrom}T00:00:00Z`)) / 86400_000,
-    );
-    const allItems = await searchItems({
-      bbox: targetBox,
-      dateFrom: nextDateFrom,
-      dateTo: nextDateTo,
+    const result = await resolveMagicSearch({
+      query,
+      today: localTodayIso(),
+      defaultDates: defaultDateRange(),
+      defaultCloudCoverMax: DEFAULT_STATE.cloudCoverMax,
       collection: state.collection,
-      limit: spanDays > 60 ? 500 : 100,
+      fallbackBox: () => {
+        if (state.drawnBbox) return state.drawnBbox;
+        if (map.getZoom() < state.minSearchZoom) return null;
+        const rect = map.getContainer().getBoundingClientRect();
+        return computeInsetBbox({
+          width: rect.width,
+          height: rect.height,
+          topInset: mobileSheet.getTopInsetForView(),
+          bottomInset: mobileSheet.getBottomInsetForView(),
+          fraction: 0.7,
+          unproject: (pt) => map.unproject(pt),
+        });
+      },
+      fetchIntent: fetchMagicIntent,
+      searchPlaces,
+      searchItems,
+      filterItemsByCloud,
+      groupByDay,
+      onStatus,
       signal: controller.signal,
     });
-    if (controller.signal.aborted) return false;
-
-    const items = filterItemsByCloud(allItems, nextCloudCoverMax);
-    const itemsByDay = groupByDay(items, targetBox);
-    const picked = pickBestDay(itemsByDay);
-
-    if (!picked) {
-      throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
-    }
+    if (!result || controller.signal.aborted) return false;
 
     // Everything succeeded — commit filters, preset, map camera, box, and day atomically.
     set({
-      dateFrom: nextDateFrom,
-      dateTo: nextDateTo,
-      cloudCoverMax: nextCloudCoverMax,
+      dateFrom: result.dateFrom,
+      dateTo: result.dateTo,
+      cloudCoverMax: result.cloudCoverMax,
     });
-    const vizOverrides = {
-      ...(typeof data.vmin === 'number' ? { vmin: data.vmin } : {}),
-      ...(typeof data.vmax === 'number' ? { vmax: data.vmax } : {}),
-      ...(typeof data.gamma === 'number' ? { gamma: data.gamma } : {}),
-    };
-    applyPreset(nextPreset, Object.keys(vizOverrides).length ? vizOverrides : null);
+    applyPreset(result.preset, result.vizOverrides);
 
+    // Normal ranges already fetched unfiltered scenes for this area & dates, so
+    // skip the single synthetic moveend search triggered by our own jump.
+    skipMoveSearchUntil = result.isWideRange ? 0 : Date.now() + 2000;
     const padding = mobileSheet.getFitBoundsPadding();
-    const bounds = [[targetBox[0], targetBox[1]], [targetBox[2], targetBox[3]]];
+    const bounds = [[result.targetBox[0], result.targetBox[1]], [result.targetBox[2], result.targetBox[3]]];
     const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14 });
     if (!camera || !jumpToWithVfx(map, camera)) {
       map.fitBounds(bounds, { padding, maxZoom: 14 });
     }
 
-    draw.setBbox(targetBox);
-    onDrawnBbox({ bbox: targetBox, fromRestore: true });
+    draw.setBbox(result.targetBox);
+    onDrawnBbox({ bbox: result.targetBox, fromRestore: true });
     if (mobileSheet.isMobile()) mobileSheet.setState('peek');
 
-    set({ allItems, items, itemsByDay });
+    set({ allItems: result.allItems, items: result.items, itemsByDay: result.itemsByDay });
     syncFootprints();
+    selectDay(result.best.day);
 
-    const best = picked.group;
-    selectDay(best.day);
-
-    const cloudStr = best.meanCloud == null ? '' : `${best.meanCloud.toFixed(0)}% cloud`;
-    const coverStr = best.coverage == null ? '' : `${best.coverage.toFixed(0)}% cover`;
-    const presetPart = nextPreset !== 'true-color' ? nextPreset.toUpperCase() : '';
+    const cloudStr = result.best.meanCloud == null ? '' : `${result.best.meanCloud.toFixed(0)}% cloud`;
+    const coverStr = result.best.coverage == null ? '' : `${result.best.coverage.toFixed(0)}% cover`;
+    const presetPart = result.preset !== 'true-color'
+      ? (PRESET_BY_ID.get(result.preset)?.shortLabel ?? result.preset.toUpperCase())
+      : '';
     const summary = [
-      chosenLabel || 'Area',
-      best.day,
+      result.chosenLabel || 'Area',
+      result.best.day,
       [cloudStr, coverStr].filter(Boolean).join(', '),
       presetPart,
     ].filter(Boolean).join(' · ');
+    log.info(`Magic plan: ${result.planLabel}`);
     log.ok(`Magic: ${summary}`);
     return true;
   } finally {

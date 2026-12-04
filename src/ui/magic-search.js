@@ -26,8 +26,11 @@ export function buildMagicFeedbackHref({ query = '', status = '' } = {}) {
   return `mailto:${MAGIC_FEEDBACK_EMAIL}?${params.toString().replace(/\+/g, '%20')}`;
 }
 
-const EXAMPLES = [
+export const MAGIC_PLACEHOLDER = 'e.g. Water index over Noumea in September 2019';
+
+export const MAGIC_EXAMPLES = [
   'Most recent clear view over Hobart',
+  'Show me the water over San Francisco Bay in June 2023',
   'NDVI over the Ba River, Fiji last month',
   'False colour Eye of the Sahara, max 4500, gamma 1.75',
 ];
@@ -48,7 +51,7 @@ export function setMagicDismissedCookie(dismissed = true) {
   }
 }
 
-export function createMagicSearch({ onSearch }) {
+export function createMagicSearch({ onSearch, onCancel }) {
   const backdrop = document.createElement('div');
   backdrop.id = 'magic-modal';
   backdrop.className = 'magic-backdrop';
@@ -67,11 +70,14 @@ export function createMagicSearch({ onSearch }) {
       </div>
       <p class="magic-sub">Describe a place, time and analysis and Cogniscient will frame it and load the clearest view.</p>
       <form id="magic-form" class="magic-form">
-        <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="e.g. Cloud-free burn scar near Hobart last February" aria-label="Describe what you want to see" />
+        <div class="magic-input-wrap">
+          <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="${MAGIC_PLACEHOLDER}" aria-label="Describe what you want to see" />
+          <button type="button" id="magic-clear" class="clear-btn" aria-label="Clear search" title="Clear" hidden>×</button>
+        </div>
         <button type="submit" id="magic-submit">Search</button>
       </form>
       <div class="magic-examples" aria-label="Example searches">
-        ${EXAMPLES.map((ex) => `<button type="button" class="magic-chip" data-example="${ex.replace(/"/g, '&quot;')}">${ex}</button>`).join('')}
+        ${MAGIC_EXAMPLES.map((ex) => `<button type="button" class="magic-chip" data-example="${ex.replace(/"/g, '&quot;')}">${ex}</button>`).join('')}
       </div>
       <p id="magic-status" class="magic-status" role="status" aria-live="polite" hidden></p>
       <div class="magic-footer">
@@ -87,6 +93,7 @@ export function createMagicSearch({ onSearch }) {
 
   const form = backdrop.querySelector('#magic-form');
   const input = backdrop.querySelector('#magic-input');
+  const clearBtn = backdrop.querySelector('#magic-clear');
   const submitBtn = backdrop.querySelector('#magic-submit');
   const statusEl = backdrop.querySelector('#magic-status');
   const dontShow = backdrop.querySelector('#magic-dont-show');
@@ -99,6 +106,12 @@ export function createMagicSearch({ onSearch }) {
   let openState = false;
   let lastQuery = '';
   let lastStatus = '';
+  let runSeq = 0;
+
+  function syncClear() {
+    clearBtn.hidden = !input.value || busy;
+    clearBtn.disabled = busy;
+  }
 
   function syncFeedbackLink() {
     feedbackLink.href = buildMagicFeedbackHref({
@@ -133,23 +146,31 @@ export function createMagicSearch({ onSearch }) {
     submitBtn.disabled = next;
     submitBtn.textContent = next ? 'Working…' : 'Search';
     chips.forEach((c) => { c.disabled = next; });
+    syncClear();
   }
 
   function open({ focus = true } = {}) {
     openState = true;
     dontShow.checked = hasMagicDismissedCookie();
     setStatus('');
+    syncClear();
     backdrop.hidden = false;
     if (focus) {
       requestAnimationFrame(() => {
         input.focus();
-        input.select();
+        if (!window.matchMedia?.('(pointer: coarse)').matches) {
+          input.select();
+        }
       });
     }
   }
 
   function close() {
     if (!openState) return;
+    if (busy) {
+      runSeq++;
+      onCancel?.();
+    }
     persistPreference();
     openState = false;
     backdrop.hidden = true;
@@ -157,30 +178,48 @@ export function createMagicSearch({ onSearch }) {
     setStatus('');
   }
 
+  function clearInput() {
+    if (busy) return;
+    input.value = '';
+    lastQuery = '';
+    syncClear();
+    setStatus('');
+    input.focus();
+  }
+
   async function runQuery(raw) {
     const query = raw.trim();
     if (!query || busy) return;
+    const seq = ++runSeq;
     lastQuery = query;
     persistPreference();
     setBusy(true);
     setStatus('Understanding your search…', 'info');
     try {
       const ok = await onSearch?.(query, {
-        onStatus: (msg, tone = 'info') => setStatus(msg, tone),
+        onStatus: (msg, tone = 'info') => {
+          if (seq === runSeq) setStatus(msg, tone);
+        },
       });
+      if (seq !== runSeq) return;
       if (ok !== false) {
         openState = false;
         backdrop.hidden = true;
         setStatus('');
       }
     } catch (err) {
+      if (seq !== runSeq || err?.name === 'AbortError') return;
       setStatus(err?.message || 'Magic search failed. Try rephrasing or search manually.', 'err');
     } finally {
-      setBusy(false);
+      if (seq === runSeq) setBusy(false);
     }
   }
 
-  input.addEventListener('input', syncFeedbackLink);
+  input.addEventListener('input', () => {
+    syncClear();
+    syncFeedbackLink();
+  });
+  clearBtn.addEventListener('click', clearInput);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     runQuery(input.value);
@@ -190,6 +229,7 @@ export function createMagicSearch({ onSearch }) {
     chip.addEventListener('click', () => {
       const ex = chip.getAttribute('data-example') || '';
       input.value = ex;
+      syncClear();
       runQuery(ex);
     });
   });
@@ -197,10 +237,10 @@ export function createMagicSearch({ onSearch }) {
   skipBtn.addEventListener('click', close);
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop && !busy) close();
+    if (e.target === backdrop) close();
   });
   window.addEventListener('keydown', (e) => {
-    if (openState && !busy && e.key === 'Escape') close();
+    if (openState && e.key === 'Escape') close();
   });
 
   return {

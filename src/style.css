@@ -962,15 +962,17 @@ button:disabled {
   backdrop-filter: blur(8px);
 }
 
-/* Secret tiny 3D sky-clouds toggle, tucked quietly above the bottom-left scalebar. */
+/* Secret tiny 3D sky-clouds toggle, tucked quietly above the bottom-right (i) attribution dot. */
 #map .secret-clouds-ctrl {
-  margin-bottom: 6px;
+  margin: 0 10px 6px 0;
 }
 
 #map .secret-clouds-btn {
   width: 24px;
   height: 24px;
-  min-height: 0;
+  min-width: 24px;
+  min-height: 24px;
+  box-sizing: border-box;
   padding: 0;
   display: grid;
   place-items: center;
@@ -1010,13 +1012,23 @@ button:disabled {
   backdrop-filter: blur(8px);
 }
 
+#map .maplibregl-ctrl-attrib.maplibregl-compact {
+  margin-top: 0;
+}
+
 #map .maplibregl-ctrl-attrib a {
   color: var(--text);
 }
 
-#map .maplibregl-ctrl-attrib-button {
-  background-color: rgba(25, 25, 25, 0.88);
+#map .maplibregl-ctrl-attrib-button,
+#map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
   filter: invert(1);
+  opacity: 0.75;
+}
+
+#map .maplibregl-ctrl-attrib-button:hover {
+  opacity: 1;
 }
 
 /* Top drop-down info tray — mirrors the bottom sheet's dark rounded-tray look.
@@ -1219,14 +1231,54 @@ button:disabled {
   gap: 8px;
 }
 
+.magic-input-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 6px 0 12px;
+  transition: border-color 0.15s;
+}
+
+.magic-input-wrap:focus-within {
+  border-color: var(--accent);
+}
+
 .magic-form input {
   flex: 1;
   min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: inherit;
   font-size: 14px;
-  padding: 10px 12px;
+  padding: 10px 0;
 }
 
-.magic-form button {
+.magic-form input::placeholder {
+  color: var(--muted);
+}
+
+.magic-input-wrap .clear-btn {
+  position: static;
+  transform: none;
+  flex-shrink: 0;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 3px 7px;
+  border-radius: 999px;
+}
+
+.magic-input-wrap .clear-btn[hidden] {
+  display: none;
+}
+
+.magic-form > button {
   flex-shrink: 0;
   padding: 0 16px;
 }
@@ -1303,6 +1355,11 @@ button:disabled {
 
   .magic-form input {
     font-size: 16px;
+  }
+
+  .magic-input-wrap .clear-btn {
+    min-height: 30px;
+    min-width: 30px;
   }
 }
 

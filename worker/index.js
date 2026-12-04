@@ -175,7 +175,7 @@ async function handleMagicSearch(request, url, env, ctx) {
   const norm = query.toLowerCase().replace(/\s+/g, ' ');
   const cache = caches.default;
   const cacheKey = new Request(
-    `${url.origin}/__magic_cache?v=2&today=${encodeURIComponent(today)}&q=${encodeURIComponent(norm)}`,
+    `${url.origin}/__magic_cache?v=6&today=${encodeURIComponent(today)}&q=${encodeURIComponent(norm)}`,
     { method: 'GET' },
   );
   const cached = await cache.match(cacheKey);
