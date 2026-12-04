@@ -26,10 +26,11 @@ export function buildMagicFeedbackHref({ query = '', status = '' } = {}) {
   return `mailto:${MAGIC_FEEDBACK_EMAIL}?${params.toString().replace(/\+/g, '%20')}`;
 }
 
+export const MAGIC_PLACEHOLDER = 'e.g. Water index over Noumea in September 2019';
+
 export const MAGIC_EXAMPLES = [
   'Most recent clear view over Hobart',
   'NDVI over the Ba River, Fiji last month',
-  'Water index over Noumea in September 2019',
   'False colour Eye of the Sahara, max 4500, gamma 1.75',
 ];
 
@@ -69,7 +70,7 @@ export function createMagicSearch({ onSearch }) {
       <p class="magic-sub">Describe a place, time and analysis and Cogniscient will frame it and load the clearest view.</p>
       <form id="magic-form" class="magic-form">
         <div class="input-with-clear magic-input-wrap">
-          <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="e.g. Cloud-free burn scar near Hobart last February" aria-label="Describe what you want to see" />
+          <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="${MAGIC_PLACEHOLDER}" aria-label="Describe what you want to see" />
           <button type="button" id="magic-clear" class="clear-btn" aria-label="Clear search" title="Clear" hidden>×</button>
         </div>
         <button type="submit" id="magic-submit">Search</button>

@@ -16,6 +16,7 @@ import {
   MAGIC_DISMISSED_COOKIE,
   MAGIC_EXAMPLES,
   MAGIC_FEEDBACK_EMAIL,
+  MAGIC_PLACEHOLDER,
   hasMagicDismissedCookie,
   buildMagicFeedbackHref,
 } from '../src/ui/magic-search.js';
@@ -428,9 +429,10 @@ describe('buildMagicFeedbackHref', () => {
   });
 });
 
-describe('MAGIC_EXAMPLES', () => {
-  it('includes the Noumea September 2019 water index example', () => {
-    expect(MAGIC_EXAMPLES).toContain('Water index over Noumea in September 2019');
+describe('MAGIC_PLACEHOLDER & MAGIC_EXAMPLES', () => {
+  it('uses the Noumea September 2019 water index example as placeholder and not in chips', () => {
+    expect(MAGIC_PLACEHOLDER).toBe('e.g. Water index over Noumea in September 2019');
+    expect(MAGIC_EXAMPLES).not.toContain('Water index over Noumea in September 2019');
   });
 });
 
