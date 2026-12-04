@@ -55,22 +55,33 @@ behaviour should update this file in the same commit. No drift!
      plan (`formatMagicPlanLabel()`) in the modal status and Activity log,
      visibly applies those settings to the **When** and **What** controls
      (resetting omitted date/cloud filters back to defaults so prior searches
-     never stick), geocodes the place (retrying preposition forms like
-     `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box safely
-     under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there (skipping the
-     redundant synthetic `moveend` STAC search for normal `<= 60`-day
-     ranges), searches STAC (keeping per-request `limit <= 100` to stay
-     safely under Earth Search's payload cap — using a single `<= 20%`
-     clear-sky pass with an unfiltered fallback for ranges over 60 days —
-     while rejecting wholly pre-Sentinel-2 or future ranges with a clear
-     error), and automatically loads the clearest 100%-coverage image
-     (`pickBestDay()`, strictly prioritising full cover and lowest cloud
-     cover with most-recent tie-break; for wide ranges over 60 days, centers
-     the **When** panel on a ±15-day window around the chosen day inside the
-     requested period via `narrowDateWindow()` so subsequent viewport
-     searches never drop it; explicit dates and cloud percentages are only
-     applied when requested, keeping default 30-day / 100% Max clouds
-     controls untouched otherwise).
+     never stick), geocodes the place (stripping stray leading prepositions and
+     retrying preposition forms like `"Ba river in Fiji"` as
+     `"Ba river, Fiji"`), frames an export box safely under `HARD_LIMIT_KM2`
+     (`fitBoxUnderLimit()`), jumps there (skipping the redundant synthetic
+     `moveend` STAC search for normal `<= 60`-day ranges), searches STAC
+     (keeping per-request `limit <= 100` to stay safely under Earth Search's
+     payload cap — using a single `<= 20%` clear-sky pass with an unfiltered
+     fallback for ranges over 60 days — while rejecting wholly pre-Sentinel-2
+     or future ranges with a clear error), and automatically loads the best
+     image:
+     - For date ranges (default 30 days, months, weeks, years): picks the
+       clearest 100%-coverage image (`pickBestDay()`, strictly prioritising
+       full cover and lowest cloud cover with most-recent tie-break; for wide
+       ranges over 60 days, centers the **When** panel on a ±15-day window
+       around the chosen day inside the requested period via
+       `narrowDateWindow()` so subsequent viewport searches never drop it).
+     - For single-day queries (e.g. `"Brisbane today"`, `"New York yesterday"`,
+       `"14 June 2023"`): preserves the exact `targetDay` through parsing,
+       queries a surrounding window (10 days back near the present so ~2 full
+       Sentinel-2 revisit cycles are covered, plus +1 UTC day for `"today"` so
+       eastern-hemisphere passes aren't clipped for western-hemisphere users),
+       always picks `targetDay` if a pass exists on that date (even if
+       cloudier than an earlier day), and otherwise loads the nearest
+       100%-coverage pass in time while surfacing a clear top-tray warning via
+       `formatNearestDayNotice()`.
+     Explicit dates and cloud percentages are only applied when requested,
+     keeping default 30-day / 100% Max clouds controls untouched otherwise.
      All fallible steps (Clairic parsing, geocoding, STAC search, and scene
      availability) complete before any map, box, filter, or preview state is
      mutated, so failed or cancelled searches leave the current view
