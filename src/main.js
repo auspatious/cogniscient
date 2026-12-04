@@ -478,7 +478,7 @@ async function runMagicSearch(query, { onStatus } = {}) {
     const nextDateFrom = data.dateFrom || defaults.dateFrom;
     const nextDateTo = data.dateTo || defaults.dateTo;
     const nextPreset = data.preset || 'true-color';
-    let effectiveCloud = typeof data.cloudCoverMax === 'number'
+    const nextCloudCoverMax = typeof data.cloudCoverMax === 'number'
       ? data.cloudCoverMax
       : DEFAULT_STATE.cloudCoverMax;
 
@@ -522,26 +522,9 @@ async function runMagicSearch(query, { onStatus } = {}) {
     });
     if (controller.signal.aborted) return false;
 
-    const pickOpts = { preferRecent: !!data.preferRecent };
-    let items = filterItemsByCloud(allItems, effectiveCloud);
-    let itemsByDay = groupByDay(items, targetBox);
-    let picked = pickBestDay(itemsByDay, pickOpts);
-
-    // If the requested cloud limit excluded every 100%-cover day, relax to the
-    // clearest 100%-cover day in the date window so the user still gets an image.
-    if ((!picked || !picked.isFullCover) && effectiveCloud < 100 && allItems.length) {
-      const allByDay = groupByDay(allItems, targetBox);
-      const fallback = pickBestDay(allByDay);
-      if (fallback && (!picked || (fallback.isFullCover && !picked.isFullCover))) {
-        const neededCloud = typeof fallback.group.meanCloud === 'number'
-          ? Math.min(100, Math.ceil(fallback.group.meanCloud))
-          : 100;
-        effectiveCloud = Math.max(effectiveCloud, neededCloud);
-        items = filterItemsByCloud(allItems, effectiveCloud);
-        itemsByDay = groupByDay(items, targetBox);
-        picked = pickBestDay(itemsByDay, pickOpts);
-      }
-    }
+    const items = filterItemsByCloud(allItems, nextCloudCoverMax);
+    const itemsByDay = groupByDay(items, targetBox);
+    const picked = pickBestDay(itemsByDay);
 
     if (!picked) {
       throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
@@ -551,7 +534,7 @@ async function runMagicSearch(query, { onStatus } = {}) {
     set({
       dateFrom: nextDateFrom,
       dateTo: nextDateTo,
-      cloudCoverMax: effectiveCloud,
+      cloudCoverMax: nextCloudCoverMax,
     });
     const vizOverrides = {
       ...(typeof data.vmin === 'number' ? { vmin: data.vmin } : {}),

@@ -62,16 +62,16 @@ export function buildClairicPayload(query, todayIso) {
       },
       date_from: {
         type: 'date',
-        instructions: 'Start date of the requested timeframe in YYYY-MM-DD resolved relative to today, or null if no timeframe is mentioned',
+        instructions: 'Start date of an explicit requested timeframe in YYYY-MM-DD resolved relative to today (e.g. "last month", "February 2025"). Return null if no explicit date or period is mentioned — do not set a date for "most recent" or "latest"',
       },
       date_to: {
         type: 'date',
-        instructions: 'End date of the requested timeframe in YYYY-MM-DD resolved relative to today, or null if no timeframe is mentioned',
+        instructions: 'End date of an explicit requested timeframe in YYYY-MM-DD resolved relative to today (e.g. "last month", "February 2025"). Return null if no explicit date or period is mentioned — do not set a date for "most recent" or "latest"',
       },
       max_cloud_cover: {
         type: 'number',
         integer: true,
-        instructions: 'Maximum acceptable cloud cover percentage 0 to 100 if mentioned (e.g. cloud-free or clear sky is 10; partly cloudy is 40), or null if clouds are not mentioned',
+        instructions: 'Explicit maximum cloud cover percentage 0 to 100 only if a specific percentage is mentioned (e.g. "under 20% clouds" -> 20). Return null for general words like "clear" or "cloud-free"',
       },
       visualisation_hint: {
         type: 'text',
@@ -119,8 +119,6 @@ const THEME_PRESET_RULES = [
   [/urban|city|suburb|development|concrete/i, 'ndbi'],
   [/photo/i, 'true-color'],
 ];
-
-const RECENT_RE = /\b(most recent|latest|newest)\b/i;
 
 /** Maps a Clairic `visualisation_hint` to a Cogniscient preset ID (explicit first, then themes). */
 export function mapPresetHint(hint) {
@@ -233,7 +231,6 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
 
   const rawHint = acceptedValue(answers.visualisation_hint);
   const preset = mapExplicitPreset(fallbackQuery) ?? mapPresetHint(rawHint) ?? 'true-color';
-  const preferRecent = typeof fallbackQuery === 'string' && RECENT_RE.test(fallbackQuery);
 
   const isIndex = INDEX_PRESETS.has(preset);
   const [lo, hi, step] = isIndex ? [-1, 1, 0.01] : [0, 15000, 50];
@@ -246,17 +243,15 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   }
   const gamma = clampStep(acceptedValue(answers.gamma), 0.05, 2, 0.05);
 
-  return { place, dateFrom, dateTo, cloudCoverMax, preset, preferRecent, vmin, vmax, gamma };
+  return { place, dateFrom, dateTo, cloudCoverMax, preset, vmin, vmax, gamma };
 }
 
 /**
- * Picks the best 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`:
- * normally lowest cloud cover first (tie-breaking by most recent), or most
- * recent first when `preferRecent` is true (e.g. "most recent clear view").
- * If no day achieves 100% coverage, falls back to the highest-coverage (then
- * clearest/most recent) day.
+ * Picks the clearest 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`,
+ * breaking ties by most recent date. If no day achieves 100% coverage, falls
+ * back to the highest-coverage (then lowest-cloud) day.
  */
-export function pickBestDay(itemsByDay, { preferRecent = false } = {}) {
+export function pickBestDay(itemsByDay) {
   if (!Array.isArray(itemsByDay) || !itemsByDay.length) return null;
   const usable = itemsByDay.filter((g) => (g.renderItems?.length ?? g.items?.length ?? 0) > 0);
   if (!usable.length) return null;
@@ -266,18 +261,13 @@ export function pickBestDay(itemsByDay, { preferRecent = false } = {}) {
 
   const fullCover = usable.filter((g) => coverOf(g) >= 99.5);
   if (fullCover.length) {
-    fullCover.sort((a, b) => (preferRecent
-      ? b.day.localeCompare(a.day) || (cloudOf(a) - cloudOf(b))
-      : (cloudOf(a) - cloudOf(b)) || b.day.localeCompare(a.day)));
+    fullCover.sort((a, b) => (cloudOf(a) - cloudOf(b)) || b.day.localeCompare(a.day));
     return { group: fullCover[0], isFullCover: true };
   }
 
   const sorted = [...usable].sort((a, b) => {
     const covDiff = coverOf(b) - coverOf(a);
     if (Math.abs(covDiff) > 5) return covDiff;
-    if (preferRecent) {
-      return b.day.localeCompare(a.day) || (cloudOf(a) - cloudOf(b));
-    }
     const cloudDiff = cloudOf(a) - cloudOf(b);
     if (cloudDiff !== 0) return cloudDiff;
     return b.day.localeCompare(a.day);

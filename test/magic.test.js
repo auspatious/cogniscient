@@ -190,7 +190,6 @@ describe('parseClairicResponse', () => {
       dateTo: '2026-11-30',
       cloudCoverMax: 15,
       preset: 'true-color',
-      preferRecent: false,
       vmin: null,
       vmax: null,
       gamma: null,
@@ -225,16 +224,15 @@ describe('parseClairicResponse', () => {
     expect(clamped.gamma).toBe(2);
   });
 
-  it('sets preferRecent for "Most recent" queries and keeps explicit index over place words', () => {
+  it('keeps explicit index over place words and defaults plain views to true-color', () => {
     const res = {
       answers: {
         place: { value: 'Hobart', p_null: 0.01 },
-        max_cloud_cover: { value: 10, p_null: 0.1 },
       },
     };
     const parsed = parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
-    expect(parsed.preferRecent).toBe(true);
     expect(parsed.preset).toBe('true-color');
+    expect(parsed.cloudCoverMax).toBeNull();
 
     const baRes = {
       answers: {
@@ -274,7 +272,6 @@ describe('parseClairicResponse', () => {
       dateTo: '2020-02-01',
       cloudCoverMax: 100,
       preset: 'nbr',
-      preferRecent: false,
       vmin: null,
       vmax: null,
       gamma: null,
@@ -313,14 +310,6 @@ describe('pickBestDay', () => {
     ]);
     expect(res.isFullCover).toBe(true);
     expect(res.group.day).toBe('2026-11-25');
-
-    // With preferRecent: true, picks the newest 100%-cover day even if slightly cloudier.
-    const recent = pickBestDay([
-      mk('2026-11-28', 100, 9.0),
-      mk('2026-11-19', 100, 2.0),
-    ], { preferRecent: true });
-    expect(recent.isFullCover).toBe(true);
-    expect(recent.group.day).toBe('2026-11-28');
   });
 
   it('falls back to highest coverage (then clearest) when no 100%-cover day exists', () => {
@@ -510,7 +499,6 @@ describe('worker POST /api/magic-search', () => {
       dateTo: '2026-11-30',
       cloudCoverMax: 10,
       preset: 'ndvi',
-      preferRecent: false,
       vmin: null,
       vmax: null,
       gamma: null,

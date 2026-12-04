@@ -49,9 +49,10 @@ behaviour should update this file in the same commit. No drift!
      `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box
      safely under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there,
      searches STAC, and automatically loads the clearest 100%-coverage
-     image (`pickBestDay()`, preferring the newest qualifying day for
-     "most recent" queries and relaxing the cloud cap if needed to find a
-     full-cover day). All fallible steps (Clairic parsing, geocoding, STAC
+     image (`pickBestDay()`, lowest cloud cover with most-recent tie-break;
+     explicit dates and cloud percentages are only applied when requested,
+     keeping default 30-day / 100% Max clouds controls untouched otherwise).
+     All fallible steps (Clairic parsing, geocoding, STAC
      search, and scene availability) complete before any map, box, filter,
      or preview state is mutated, so failed searches leave the current view
      completely untouched.
