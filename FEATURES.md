@@ -299,7 +299,9 @@ behaviour should update this file in the same commit. No drift!
   (open eye when visible, slashed eye when hidden) toggles the preview
   overlay visibility without discarding the cached fetch or re-fetching; it
   stays hidden until a preview is loaded. Local UI state only, not part of
-  the URL. MapLibre's zoom, compass, scale, and attribution controls plus a
+  the URL. MapLibre's zoom, compass, scale, and compact attribution (always
+  minimised to its dark-glass `(i)` dot by default on both desktop and mobile
+  until tapped) controls plus a
   custom Safari-safe locate toggle (`createLocateControl()` in `map.js` —
   first click locates, zooms/morphs there via `jumpToWithVfx()` when
   `zoom > 6` or `flyTo()` when zoomed out, and shows a user-location dot;

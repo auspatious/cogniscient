@@ -1,4 +1,4 @@
-import { Map, Marker, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl';
+import { AttributionControl, Map, Marker, NavigationControl, ScaleControl, setWorkerUrl } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { VfxJumpControl } from 'maplibre-vfx-jump';
@@ -213,7 +213,25 @@ export function createMap(container, initialBasemapId = 'map') {
     zoom: 1,
     maxPitch: 85,
     hash: true,
+    attributionControl: false,
   });
+
+  // Always use the compact (i) dot on both desktop and mobile, starting
+  // collapsed until the user taps it (instead of MapLibre's default
+  // expanded-on-desktop / open-until-drag-on-mobile behaviour).
+  const attrib = new AttributionControl({ compact: true });
+  map.addControl(attrib, 'bottom-right');
+  const collapseInitialAttrib = () => {
+    const el = attrib._container;
+    if (!el || !el.classList.contains('maplibregl-compact')) return;
+    el.classList.remove('maplibregl-compact-show');
+    el.removeAttribute('open');
+    map.off('styledata', collapseInitialAttrib);
+    map.off('sourcedata', collapseInitialAttrib);
+  };
+  map.on('styledata', collapseInitialAttrib);
+  map.on('sourcedata', collapseInitialAttrib);
+  collapseInitialAttrib();
 
   // If the style fails to load (key restricted on this origin), fall back to OSM.
   map.once('error', (e) => {

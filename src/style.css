@@ -1014,9 +1014,15 @@ button:disabled {
   color: var(--text);
 }
 
-#map .maplibregl-ctrl-attrib-button {
-  background-color: rgba(25, 25, 25, 0.88);
+#map .maplibregl-ctrl-attrib-button,
+#map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
   filter: invert(1);
+  opacity: 0.75;
+}
+
+#map .maplibregl-ctrl-attrib-button:hover {
+  opacity: 1;
 }
 
 /* Top drop-down info tray — mirrors the bottom sheet's dark rounded-tray look.
