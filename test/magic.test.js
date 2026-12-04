@@ -14,6 +14,7 @@ import {
   pickBestDay,
   fitBoxUnderLimit,
   formatMagicPlanLabel,
+  formatNearestDayNotice,
   resolveMagicSearch,
 } from '../src/magic.js';
 import { SELECTABLE_PRESET_IDS, vizRangesForPreset } from '../src/presets.js';
@@ -142,6 +143,12 @@ describe('buildClairicPayload', () => {
     expect(vizRangesForPreset('ndvi').vmin).toEqual([-1, 1, 0.01]);
     expect(vizRangesForPreset('false-color').vmin).toEqual([0, 15000, 50]);
     expect(payload.fields.date_from.type).toBe('date');
+    expect(payload.fields.date_from.instructions).toContain('"today" -> 2026-12-04');
+    expect(payload.fields.date_to.instructions).toContain('"today" -> 2026-12-04');
+    expect(payload.fields.date_from.instructions).toContain('"yesterday" -> 2026-12-03');
+    expect(payload.fields.date_to.instructions).toContain('"yesterday" -> 2026-12-03');
+    expect(payload.fields.date_from.instructions).toContain('"last week" -> 2026-11-27');
+    expect(payload.fields.date_to.instructions).toContain('"last week" -> 2026-12-04');
     expect(payload.fields.date_from.instructions).toContain('"June 2023" -> 2023-06-01');
     expect(payload.fields.date_to.instructions).toContain('"June 2023" -> 2023-06-30');
     expect(payload.fields.date_from.instructions).toContain('"last July" -> 2026-07-01');
@@ -178,11 +185,19 @@ describe('normalizePresetId & mapExplicitPreset', () => {
 });
 
 describe('placeQueryVariants', () => {
-  it('normalizes "X in Y" and "X near Y" to comma form without mangling "of"', () => {
+  it('normalizes leading and internal prepositions without mangling "of"', () => {
     expect(placeQueryVariants('the Ba river in Fiji')).toEqual([
       'Ba river, Fiji',
       'the Ba river in Fiji',
       'Ba river in Fiji',
+    ]);
+    expect(placeQueryVariants('near Los Angeles')).toEqual([
+      'Los Angeles',
+      'near Los Angeles',
+    ]);
+    expect(placeQueryVariants('around Tokyo Bay')).toEqual([
+      'Tokyo Bay',
+      'around Tokyo Bay',
     ]);
     expect(placeQueryVariants('Eye of the Sahara')).toEqual(['Eye of the Sahara']);
     expect(placeQueryVariants('Hobart')).toEqual(['Hobart']);
@@ -190,7 +205,14 @@ describe('placeQueryVariants', () => {
 });
 
 describe('formatMagicPlanLabel & resolveMagicSearch', () => {
-  it('formats concise human-readable plan labels for months, years, default 30-day windows, and presets', () => {
+  it('formats concise human-readable plan labels for single days, months, years, default 30-day windows, and presets', () => {
+    expect(formatMagicPlanLabel({
+      label: 'Brisbane',
+      dateFrom: '2026-12-04',
+      dateTo: '2026-12-04',
+      preset: 'true-color',
+    })).toBe('Brisbane · 2026-12-04');
+
     expect(formatMagicPlanLabel({
       label: 'San Francisco Bay',
       dateFrom: '2023-06-01',
@@ -451,13 +473,17 @@ describe('parseClairicResponse', () => {
       dateTo: null,
     });
 
-    // Explicit "today" or the exact ISO date is preserved (expanded to ±7d clamped to today).
-    expect(parseClairicResponse(res, '2026-12-04', 'Mauritius today')).toMatchObject({
-      dateFrom: '2026-11-27',
+    // Explicit "today", "this morning", or the exact ISO date preserves the single target day.
+    expect(parseClairicResponse(res, '2026-12-04', 'Brisbane today')).toMatchObject({
+      dateFrom: '2026-12-04',
+      dateTo: '2026-12-04',
+    });
+    expect(parseClairicResponse(res, '2026-12-04', 'Brisbane this morning')).toMatchObject({
+      dateFrom: '2026-12-04',
       dateTo: '2026-12-04',
     });
     expect(parseClairicResponse(res, '2026-12-04', 'Mauritius 2026-12-04')).toMatchObject({
-      dateFrom: '2026-11-27',
+      dateFrom: '2026-12-04',
       dateTo: '2026-12-04',
     });
   });
@@ -505,17 +531,17 @@ describe('parseClairicResponse', () => {
     expect(parseClairicResponse(baRes, '2026-12-04', 'NDVI over the Ba River, Fiji last month').preset).toBe('ndvi');
   });
 
-  it('expands a single-day extraction into a ±7 day Sentinel-2 revisit window and clamps to today', () => {
+  it('preserves single-day extractions verbatim so resolveMagicSearch can prioritise that exact day', () => {
     const res = {
       answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
-        date_from: { value: '2026-12-02', p_null: 0.05 },
-        date_to: { value: '2026-12-02', p_null: 0.05 },
+        place: { value: 'New York', p_null: 0.01 },
+        date_from: { value: '2026-12-03', p_null: 0.05 },
+        date_to: { value: '2026-12-03', p_null: 0.05 },
       },
     };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'Hobart on Dec 2');
-    expect(parsed.dateFrom).toBe('2026-11-25');
-    expect(parsed.dateTo).toBe('2026-12-04');
+    const parsed = parseClairicResponse(res, '2026-12-04', 'New York yesterday');
+    expect(parsed.dateFrom).toBe('2026-12-03');
+    expect(parsed.dateTo).toBe('2026-12-03');
   });
 
   it('swaps inverted dates, clamps pre-Sentinel-2 dates, clamps cloud %, and falls back to query text for preset', () => {
@@ -540,12 +566,18 @@ describe('parseClairicResponse', () => {
     });
   });
 
-  it('expands one-sided date_from (±14d) or date_to (-30d)', () => {
-    const fromOnly = parseClairicResponse({
+  it('keeps lone date_from as a single day unless open-ended ("since"/"after"), and expands date_to (-30d)', () => {
+    const singleFromOnly = parseClairicResponse({
       answers: { date_from: { value: '2026-10-15', p_null: 0.05 } },
-    }, '2026-12-04');
-    expect(fromOnly.dateFrom).toBe('2026-10-01');
-    expect(fromOnly.dateTo).toBe('2026-10-29');
+    }, '2026-12-04', 'Hobart on Oct 15');
+    expect(singleFromOnly.dateFrom).toBe('2026-10-15');
+    expect(singleFromOnly.dateTo).toBe('2026-10-15');
+
+    const sinceFromOnly = parseClairicResponse({
+      answers: { date_from: { value: '2026-10-15', p_null: 0.05 } },
+    }, '2026-12-04', 'Hobart since Oct 15');
+    expect(sinceFromOnly.dateFrom).toBe('2026-10-15');
+    expect(sinceFromOnly.dateTo).toBe('2026-12-04');
 
     const toOnly = parseClairicResponse({
       answers: { date_to: { value: '2026-10-31', p_null: 0.05 } },
@@ -555,7 +587,7 @@ describe('parseClairicResponse', () => {
   });
 });
 
-describe('pickBestDay', () => {
+describe('pickBestDay & formatNearestDayNotice', () => {
   const mk = (day, coverage, meanCloud, count = 1) => ({
     day,
     coverage,
@@ -584,9 +616,382 @@ describe('pickBestDay', () => {
     expect(pickBestDay([...candidates].reverse())).toMatchObject({ isFullCover: false, group: { day: '2026-11-18' } });
   });
 
+  it('for single-day targetDay queries, prefers exact day even when cloudier, else nearest full-cover pass', () => {
+    const withExact = [
+      mk('2026-11-28', 100, 1.0),  // 5 days earlier, super clear
+      mk('2026-12-03', 100, 42.0), // exact targetDay, cloudier -> still wins!
+    ];
+    expect(pickBestDay(withExact, { targetDay: '2026-12-03' })).toMatchObject({
+      isFullCover: true,
+      isExactDay: true,
+      group: { day: '2026-12-03' },
+    });
+
+    const withoutExact = [
+      mk('2026-11-26', 100, 1.0),  // 7 days earlier, very clear
+      mk('2026-12-01', 100, 18.0), // 2 days earlier -> nearest full-cover pass!
+      mk('2026-12-02', 45, 5.0),   // 1 day earlier, partial cover -> skipped for full-cover pass
+    ];
+    expect(pickBestDay(withoutExact, { targetDay: '2026-12-03' })).toMatchObject({
+      isFullCover: true,
+      isExactDay: false,
+      group: { day: '2026-12-01' },
+    });
+
+    // Equal-distance tie breaks by lower cloud cover, then more recent day.
+    const equidistant = [
+      mk('2023-06-12', 100, 5.0),  // 2 days earlier, clearer -> winner
+      mk('2023-06-16', 100, 22.0), // 2 days later, cloudier
+    ];
+    expect(pickBestDay(equidistant, { targetDay: '2023-06-14' })).toMatchObject({
+      isFullCover: true,
+      isExactDay: false,
+      group: { day: '2023-06-12' },
+    });
+  });
+
+  it('formats nearest-day notices accurately and returns null on exact matches', () => {
+    expect(formatNearestDayNotice('2026-12-03', '2026-12-03')).toBeNull();
+    expect(formatNearestDayNotice('2026-12-04', '2026-12-03')).toBe(
+      'No Sentinel-2 pass on 2026-12-04 — showing nearest pass from 2026-12-03 (1 day earlier).',
+    );
+    expect(formatNearestDayNotice('2026-12-04', '2026-12-01')).toBe(
+      'No Sentinel-2 pass on 2026-12-04 — showing nearest pass from 2026-12-01 (3 days earlier).',
+    );
+    expect(formatNearestDayNotice('2026-12-03', '2026-12-04')).toBe(
+      'No Sentinel-2 pass on 2026-12-03 — showing nearest pass from 2026-12-04 (1 day later).',
+    );
+  });
+
   it('returns null for empty or unusable groups', () => {
     expect(pickBestDay([])).toBeNull();
     expect(pickBestDay([mk('2026-11-01', 100, 0, 0)])).toBeNull();
+  });
+});
+
+describe('single-day Magic Search resolution', () => {
+  const defaultDates = { dateFrom: '2026-11-04', dateTo: '2026-12-04' };
+  const mkItem = (id, day, cloud, cov = 100) => ({
+    id,
+    properties: { datetime: `${day}T00:05:00Z`, 'eo:cloud_cover': cloud },
+    _cov: cov,
+  });
+  const groupMock = (items) => items.map((it) => ({
+    day: it.properties.datetime.slice(0, 10),
+    items: [it],
+    renderItems: [it],
+    meanCloud: it.properties['eo:cloud_cover'],
+    coverage: it._cov,
+  }));
+
+  it('loads the exact day for "New York yesterday" even when an earlier day is clearer', async () => {
+    const searchItems = vi.fn(async () => [
+      mkItem('ny-old', '2026-11-28', 2),
+      mkItem('ny-yest', '2026-12-03', 38),
+    ]);
+    const res = await resolveMagicSearch({
+      query: 'New York yesterday',
+      today: '2026-12-04',
+      defaultDates,
+      collection: 'sentinel-2-l2a',
+      fetchIntent: async () => ({ place: 'New York', dateFrom: '2026-12-03', dateTo: '2026-12-03', preset: 'true-color' }),
+      searchPlaces: async () => [{ title: 'New York', bbox: [-74.1, 40.6, -73.8, 40.9] }],
+      searchItems,
+      filterItemsByCloud: (x) => x,
+      groupByDay: groupMock,
+    });
+
+    expect(searchItems).toHaveBeenCalledTimes(1);
+    expect(searchItems.mock.calls[0][0].dateFrom).toBe('2026-11-23'); // 10-day lookback near present
+    expect(searchItems.mock.calls[0][0].dateTo).toBe('2026-12-04');
+    expect(res.targetDay).toBe('2026-12-03');
+    expect(res.best.day).toBe('2026-12-03');
+    expect(res.isExactDayMatch).toBe(true);
+    expect(res.nearestDayNotice).toBeNull();
+    expect(res.planLabel).toBe('New York · 2026-12-03');
+  });
+
+  it('falls back to the nearest pass with a clear notice for "Brisbane today" when today has no overpass', async () => {
+    const searchItems = vi.fn(async () => [
+      mkItem('bne-old', '2026-11-26', 1),
+      mkItem('bne-near', '2026-12-02', 20),
+    ]);
+    const res = await resolveMagicSearch({
+      query: 'Brisbane today',
+      today: '2026-12-04',
+      defaultDates,
+      collection: 'sentinel-2-l2a',
+      fetchIntent: async () => ({ place: 'Brisbane', dateFrom: '2026-12-04', dateTo: '2026-12-04', preset: 'true-color' }),
+      searchPlaces: async () => [{ title: 'Brisbane', bbox: [152.9, -27.6, 153.2, -27.3] }],
+      searchItems,
+      filterItemsByCloud: (x) => x,
+      groupByDay: groupMock,
+    });
+
+    expect(searchItems.mock.calls[0][0].dateFrom).toBe('2026-11-24');
+    expect(searchItems.mock.calls[0][0].dateTo).toBe('2026-12-05'); // allows UTC+1 pass
+    expect(res.best.day).toBe('2026-12-02');
+    expect(res.isExactDayMatch).toBe(false);
+    expect(res.nearestDayNotice).toBe(
+      'No Sentinel-2 pass on 2026-12-04 — showing nearest pass from 2026-12-02 (2 days earlier).',
+    );
+    // Committed dateTo doesn't needlessly include tomorrow when chosen day is <= today.
+    expect(res.dateTo).toBe('2026-12-04');
+  });
+
+  it('captures UTC+1 passes for "Brisbane today" when queried from a western-hemisphere timezone', async () => {
+    // User in UTC-8 sees localToday = 2026-12-03, while Brisbane's Dec 4 10:30 AM pass is already live at 2026-12-04T00:05Z.
+    const searchItems = vi.fn(async () => [
+      mkItem('bne-prev', '2026-11-29', 3),
+      mkItem('bne-live', '2026-12-04', 15),
+    ]);
+    const res = await resolveMagicSearch({
+      query: 'Brisbane today',
+      today: '2026-12-03',
+      defaultDates: { dateFrom: '2026-11-03', dateTo: '2026-12-03' },
+      collection: 'sentinel-2-l2a',
+      fetchIntent: async () => ({ place: 'Brisbane', dateFrom: '2026-12-03', dateTo: '2026-12-03', preset: 'true-color' }),
+      searchPlaces: async () => [{ title: 'Brisbane', bbox: [152.9, -27.6, 153.2, -27.3] }],
+      searchItems,
+      filterItemsByCloud: (x) => x,
+      groupByDay: groupMock,
+    });
+
+    expect(searchItems.mock.calls[0][0].dateTo).toBe('2026-12-04');
+    expect(res.best.day).toBe('2026-12-04');
+    expect(res.dateTo).toBe('2026-12-04');
+    expect(res.nearestDayNotice).toBe(
+      'No Sentinel-2 pass on 2026-12-03 — showing nearest pass from 2026-12-04 (1 day later).',
+    );
+  });
+});
+
+describe('4-persona Magic Search regression suite (Child, Scientist, Mapper, Manager)', () => {
+  const TODAY = '2026-12-04';
+  const DEFAULT_DATES = { dateFrom: '2026-11-04', dateTo: '2026-12-04' };
+  const BBOX = [147.2, -42.95, 147.42, -42.8];
+
+  const CASES = [
+    // ── Child / curious explorer ──
+    {
+      persona: 'child',
+      query: 'Brisbane today',
+      clairic: { place: 'Brisbane', date_from: '2026-12-04', date_to: '2026-12-04' },
+      scenes: [{ day: '2026-12-02', cloud: 10 }, { day: '2026-11-27', cloud: 2 }],
+      expect: { preset: 'true-color', bestDay: '2026-12-02', hasNotice: true, planLabel: 'Brisbane · 2026-12-04' },
+    },
+    {
+      persona: 'child',
+      query: 'New York yesterday',
+      clairic: { place: 'New York', date_from: '2026-12-03', date_to: '2026-12-03' },
+      scenes: [{ day: '2026-12-03', cloud: 45 }, { day: '2026-11-28', cloud: 1 }],
+      expect: { preset: 'true-color', bestDay: '2026-12-03', hasNotice: false, planLabel: 'New York · 2026-12-03' },
+    },
+    {
+      persona: 'child',
+      query: 'Show me the Pyramids',
+      clairic: { place: 'Pyramids of Giza' },
+      scenes: [{ day: '2026-11-29', cloud: 0 }, { day: '2026-11-24', cloud: 8 }],
+      expect: { preset: 'true-color', bestDay: '2026-11-29', hasNotice: false, planLabel: 'Pyramids of Giza · last 30 days' },
+    },
+    {
+      persona: 'child',
+      query: 'Show me the water over San Francisco Bay in June 2023',
+      clairic: { place: 'San Francisco Bay', date_from: '2023-06-01', date_to: '2023-06-30', preset: 'mndwi' },
+      scenes: [{ day: '2023-06-14', cloud: 2 }, { day: '2023-06-19', cloud: 30 }],
+      expect: { preset: 'mndwi', bestDay: '2023-06-14', hasNotice: false, planLabel: 'San Francisco Bay · Jun 2023 · MNDWI' },
+    },
+    {
+      persona: 'child',
+      query: 'Plants in Costa Rica',
+      clairic: { place: 'Costa Rica', preset: 'ndvi' },
+      scenes: [{ day: '2026-11-20', cloud: 12 }, { day: '2026-11-25', cloud: 40 }],
+      expect: { preset: 'ndvi', bestDay: '2026-11-20', hasNotice: false },
+    },
+    {
+      persona: 'child',
+      query: 'Where did the bushfire burn in Blue Mountains in January 2020',
+      clairic: { place: 'Blue Mountains', date_from: '2020-01-01', date_to: '2020-01-31' },
+      scenes: [{ day: '2020-01-18', cloud: 5 }, { day: '2020-01-08', cloud: 25 }],
+      expect: { preset: 'nbr', bestDay: '2020-01-18', hasNotice: false, planLabel: 'Blue Mountains · Jan 2020 · NBR' },
+    },
+
+    // ── Scientist / remote-sensing researcher ──
+    {
+      persona: 'scientist',
+      query: 'NDVI over the Ba River, Fiji last month',
+      clairic: { place: 'the Ba River in Fiji', date_from: '2026-11-01', date_to: '2026-11-30', preset: 'mndwi' },
+      scenes: [{ day: '2026-11-12', cloud: 6 }, { day: '2026-11-22', cloud: 28 }],
+      expect: { preset: 'ndvi', bestDay: '2026-11-12', hasNotice: false, planLabel: 'Ba River, Fiji · Nov 2026 · NDVI' },
+    },
+    {
+      persona: 'scientist',
+      query: 'NDWI over Lake Eyre in March 2024',
+      clairic: { place: 'Lake Eyre', date_from: '2024-03-01', date_to: '2024-03-31', preset: 'mndwi' },
+      scenes: [{ day: '2024-03-10', cloud: 0 }, { day: '2024-03-20', cloud: 14 }],
+      expect: { preset: 'ndwi', bestDay: '2024-03-10', hasNotice: false },
+    },
+    {
+      persona: 'scientist',
+      query: 'NBR burn scar Kangaroo Island February 2020 under 10% clouds',
+      clairic: { place: 'Kangaroo Island', date_from: '2020-02-01', date_to: '2020-02-29', max_cloud_cover: 10, preset: 'nbr' },
+      scenes: [{ day: '2020-02-11', cloud: 4 }, { day: '2020-02-16', cloud: 22 }],
+      expect: { preset: 'nbr', bestDay: '2020-02-11', cloudCoverMax: 10, hasNotice: false },
+    },
+    {
+      persona: 'scientist',
+      query: 'NDRE chlorophyll Barossa Valley October 2024',
+      clairic: { place: 'Barossa Valley', date_from: '2024-10-01', date_to: '2024-10-31', preset: 'ndre' },
+      scenes: [{ day: '2024-10-19', cloud: 3 }],
+      expect: { preset: 'ndre', bestDay: '2024-10-19', hasNotice: false },
+    },
+    {
+      persona: 'scientist',
+      query: 'NDMI drought moisture Murray-Darling Basin in 2023',
+      clairic: { place: 'Murray-Darling Basin', date_from: '2023-01-01', date_to: '2023-12-31', preset: 'ndmi' },
+      scenes: [{ day: '2023-08-15', cloud: 2 }, { day: '2023-03-05', cloud: 14 }],
+      expect: { preset: 'ndmi', bestDay: '2023-08-15', isWideRange: true, hasNotice: false },
+    },
+    {
+      persona: 'scientist',
+      query: 'False colour Eye of the Sahara, max 4500, gamma 1.75',
+      clairic: { place: 'Eye of the Sahara', preset: 'false-color', stretch_max: 4500, gamma: 1.75 },
+      scenes: [{ day: '2026-11-30', cloud: 0 }],
+      expect: { preset: 'false-color', bestDay: '2026-11-30', vmax: 4500, gamma: 1.75, hasNotice: false },
+    },
+    {
+      persona: 'scientist',
+      query: 'Single band over Mount Etna on 14 June 2023',
+      clairic: { place: 'Mount Etna', date_from: '2023-06-14', date_to: '2023-06-14', preset: 'single' },
+      scenes: [{ day: '2023-06-12', cloud: 1 }, { day: '2023-06-14', cloud: 25 }],
+      expect: { preset: 'single', bestDay: '2023-06-14', hasNotice: false },
+    },
+
+    // ── Mapper / GIS cartographer ──
+    {
+      persona: 'mapper',
+      query: 'Most recent clear view over Hobart',
+      clairic: { place: 'Hobart', date_from: '2026-12-04', date_to: '2026-12-04' }, // echoed today must be dropped!
+      scenes: [{ day: '2026-11-28', cloud: 3 }, { day: '2026-11-18', cloud: 25 }],
+      expect: { preset: 'true-color', bestDay: '2026-11-28', hasNotice: false, planLabel: 'Hobart · last 30 days' },
+    },
+    {
+      persona: 'mapper',
+      query: 'Cloud-free Sydney Harbour under 5% clouds',
+      clairic: { place: 'Sydney Harbour', max_cloud_cover: 5 },
+      scenes: [{ day: '2026-11-21', cloud: 2 }, { day: '2026-11-26', cloud: 12 }],
+      expect: { preset: 'true-color', bestDay: '2026-11-21', cloudCoverMax: 5, hasNotice: false },
+    },
+    {
+      persona: 'mapper',
+      query: 'Built-up area around Tokyo Bay last month',
+      clairic: { place: 'around Tokyo Bay', date_from: '2026-11-01', date_to: '2026-11-30', preset: 'ndbi' },
+      scenes: [{ day: '2026-11-15', cloud: 4 }],
+      expect: { preset: 'ndbi', bestDay: '2026-11-15', hasNotice: false },
+    },
+    {
+      persona: 'mapper',
+      query: 'Mauritius last July',
+      clairic: { place: 'Mauritius', date_from: '2026-07-01', date_to: '2026-07-31' },
+      scenes: [{ day: '2026-07-17', cloud: 8 }, { day: '2026-07-22', cloud: 35 }],
+      expect: { preset: 'true-color', bestDay: '2026-07-17', hasNotice: false, planLabel: 'Mauritius · Jul 2026' },
+    },
+    {
+      persona: 'mapper',
+      query: 'Clear view of Paris last week',
+      clairic: { place: 'Paris', date_from: '2026-11-27', date_to: '2026-12-04' },
+      scenes: [{ day: '2026-11-29', cloud: 9 }, { day: '2026-12-02', cloud: 44 }],
+      expect: { preset: 'true-color', bestDay: '2026-11-29', hasNotice: false },
+    },
+
+    // ── Manager / operations / decision-maker ──
+    {
+      persona: 'manager',
+      query: 'Flooding in Brisbane yesterday',
+      clairic: { place: 'Brisbane', date_from: '2026-12-03', date_to: '2026-12-03', preset: 'mndwi' },
+      scenes: [{ day: '2026-12-03', cloud: 60 }, { day: '2026-11-28', cloud: 2 }],
+      expect: { preset: 'mndwi', bestDay: '2026-12-03', hasNotice: false, planLabel: 'Brisbane · 2026-12-03 · MNDWI' },
+    },
+    {
+      persona: 'manager',
+      query: 'Wildfire damage near Los Angeles in January 2025',
+      clairic: { place: 'near Los Angeles', date_from: '2025-01-01', date_to: '2025-01-31', preset: 'nbr' },
+      scenes: [{ day: '2025-01-14', cloud: 1 }],
+      expect: { preset: 'nbr', bestDay: '2025-01-14', hasNotice: false },
+    },
+    {
+      persona: 'manager',
+      query: 'Crop health over Iowa in July 2024',
+      clairic: { place: 'Iowa', date_from: '2024-07-01', date_to: '2024-07-31', preset: 'ndvi' },
+      scenes: [{ day: '2024-07-11', cloud: 5 }],
+      expect: { preset: 'ndvi', bestDay: '2024-07-11', hasNotice: false },
+    },
+    {
+      persona: 'manager',
+      query: 'Water levels in Lake Mead in 2022',
+      clairic: { place: 'Lake Mead', date_from: '2022-01-01', date_to: '2022-12-31', preset: 'mndwi' },
+      scenes: [{ day: '2022-09-04', cloud: 0 }, { day: '2022-04-12', cloud: 15 }],
+      expect: { preset: 'mndwi', bestDay: '2022-09-04', isWideRange: true, hasNotice: false },
+    },
+    {
+      persona: 'manager',
+      query: 'Drought stress in Cape Town last year',
+      clairic: { place: 'Cape Town', date_from: '2025-01-01', date_to: '2025-12-31', preset: 'ndmi' },
+      scenes: [{ day: '2025-02-18', cloud: 1 }],
+      expect: { preset: 'ndmi', bestDay: '2025-02-18', isWideRange: true, hasNotice: false },
+    },
+    {
+      persona: 'manager',
+      query: 'Singapore right now',
+      clairic: { place: 'Singapore', date_from: '2026-12-04', date_to: '2026-12-04' },
+      scenes: [{ day: '2026-12-01', cloud: 30 }, { day: '2026-11-26', cloud: 5 }],
+      expect: { preset: 'true-color', bestDay: '2026-12-01', hasNotice: true, planLabel: 'Singapore · 2026-12-04' },
+    },
+  ];
+
+  it.each(CASES)('[$persona] resolves "$query"', async ({ query, clairic, scenes, expect: expected }) => {
+    // 1. Payload never plants todayIso inside `state`.
+    const payload = buildClairicPayload(query, TODAY);
+    expect(payload.state).toBe(query);
+    expect(payload.reference_date).toBe(TODAY);
+
+    // 2. Parse simulated Clairic answer through real parseClairicResponse.
+    const answers = Object.fromEntries(
+      Object.entries(clairic).map(([k, v]) => [k, { value: v, p_null: 0.02 }]),
+    );
+    const parsed = parseClairicResponse({ answers }, TODAY, query);
+
+    // 3. Run full resolveMagicSearch end-to-end.
+    const items = scenes.map((s, idx) => ({
+      id: `s-${idx}`,
+      properties: { datetime: `${s.day}T10:30:00Z`, 'eo:cloud_cover': s.cloud },
+    }));
+    const result = await resolveMagicSearch({
+      query,
+      today: TODAY,
+      defaultDates: DEFAULT_DATES,
+      collection: 'sentinel-2-l2a',
+      fetchIntent: async () => parsed,
+      searchPlaces: async (variant) => [{ title: variant, bbox: BBOX }],
+      searchItems: async () => items,
+      filterItemsByCloud: (list, maxCloud) => list.filter((it) => it.properties['eo:cloud_cover'] <= maxCloud),
+      groupByDay: (list) => list.map((it) => ({
+        day: it.properties.datetime.slice(0, 10),
+        items: [it],
+        renderItems: [it],
+        meanCloud: it.properties['eo:cloud_cover'],
+        coverage: 100,
+      })),
+    });
+
+    expect(result.preset).toBe(expected.preset);
+    expect(result.best.day).toBe(expected.bestDay);
+    expect(Boolean(result.nearestDayNotice)).toBe(expected.hasNotice);
+    if (expected.planLabel) expect(result.planLabel).toBe(expected.planLabel);
+    if (expected.cloudCoverMax != null) expect(result.cloudCoverMax).toBe(expected.cloudCoverMax);
+    if (expected.isWideRange != null) expect(result.isWideRange).toBe(expected.isWideRange);
+    if (expected.vmax != null) expect(result.vizOverrides?.vmax).toBe(expected.vmax);
+    if (expected.gamma != null) expect(result.vizOverrides?.gamma).toBe(expected.gamma);
   });
 });
 

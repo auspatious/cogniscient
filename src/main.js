@@ -563,6 +563,9 @@ async function runMagicSearch(query, { onStatus } = {}) {
     ].filter(Boolean).join(' · ');
     log.info(`Magic plan: ${result.planLabel}`);
     log.ok(`Magic: ${summary}`);
+    if (result.nearestDayNotice) {
+      log.warn(result.nearestDayNotice);
+    }
     return true;
   } finally {
     if (magicSearchAbort === controller) {

@@ -47,11 +47,16 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
 
   // Single date-range picker — disableMobile keeps range selection working on
   // iOS/Android, and appendTo: document.body avoids clipping in the sheet.
+  // Allow UTC today when ahead of local time so eastern-hemisphere "today"
+  // passes aren't clamped when synced from Magic Search.
+  const utcToday = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const datePicker = flatpickr(el.querySelector('#date-range'), {
     mode: 'range',
     dateFormat: 'Y-m-d',
     defaultDate: [state.dateFrom, state.dateTo],
-    maxDate: 'today',
+    maxDate: utcToday > localToday ? utcToday : localToday,
     disableMobile: true,
     appendTo: document.body,
     onChange: (dates) => {

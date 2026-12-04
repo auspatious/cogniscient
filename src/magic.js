@@ -69,6 +69,8 @@ export function buildClairicPayload(query, todayIso) {
   const prevM2 = String(prevM).padStart(2, '0');
   const prevLastDay = String(daysInMonth(prevY, prevM)).padStart(2, '0');
   const lastJulyY = m > 7 ? y : lastY;
+  const yesterdayIso = addDaysIso(todayIso, -1);
+  const weekAgoIso = addDaysIso(todayIso, -7);
 
   return {
     model: 'clairic',
@@ -83,11 +85,11 @@ export function buildClairicPayload(query, todayIso) {
       },
       date_from: {
         type: 'date',
-        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "June 2023" -> 2023-06-01, "last July" -> ${lastJulyY}-07-01, "October this year" -> ${y}-10-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01, "last month" -> ${prevY}-${prevM2}-01). Return null when no time or date is mentioned or for "most recent"/"latest"`,
+        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "today" -> ${todayIso}, "yesterday" -> ${yesterdayIso}, "14 June 2023" -> 2023-06-14, "last week" -> ${weekAgoIso}, "June 2023" -> 2023-06-01, "last July" -> ${lastJulyY}-07-01, "October this year" -> ${y}-10-01, "last month" -> ${prevY}-${prevM2}-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01). Return null when no time or date is mentioned or for "most recent"/"latest"`,
       },
       date_to: {
         type: 'date',
-        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "June 2023" -> 2023-06-30, "last July" -> ${lastJulyY}-07-31, "October this year" -> ${y}-10-31, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}, "last month" -> ${prevY}-${prevM2}-${prevLastDay}). Return null when no time or date is mentioned or for "most recent"/"latest"`,
+        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "today" -> ${todayIso}, "yesterday" -> ${yesterdayIso}, "14 June 2023" -> 2023-06-14, "last week" -> ${todayIso}, "June 2023" -> 2023-06-30, "last July" -> ${lastJulyY}-07-31, "October this year" -> ${y}-10-31, "last month" -> ${prevY}-${prevM2}-${prevLastDay}, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}). Return null when no time or date is mentioned or for "most recent"/"latest"`,
       },
       max_cloud_cover: {
         type: 'number',
@@ -97,7 +99,7 @@ export function buildClairicPayload(query, todayIso) {
       preset: {
         type: 'enum',
         enum: MAGIC_PRESETS,
-        instructions: 'Spectral preset if requested: "mndwi" for MNDWI, water index, flooding, or asking to show/highlight water (e.g. "Show me the water over San Francisco Bay"); "ndwi" only for explicit NDWI; "ndvi" for NDVI, vegetation, crops; "nbr" for NBR, burn scar, wildfire, bushfire; "false-color" for false colour / NIR / infrared; "ndbi" for NDBI / urban / built-up; "ndmi" for NDMI / moisture / drought; "ndre" for NDRE / chlorophyll / red edge; "single" for single band / grayscale; "true-color" for natural RGB or plain views. Return null or "true-color" when no spectral analysis is requested — do not pick a spectral index just because a place name contains "Bay", "River", "Harbour", "City", or "Forest"',
+        instructions: 'Spectral preset if requested: "mndwi" for MNDWI, water index, water levels, flooding, or asking to show/highlight water (e.g. "Show me the water over San Francisco Bay"); "ndwi" only for explicit NDWI; "ndvi" for NDVI, vegetation, plants, crops, crop health; "nbr" for NBR, burn scar, wildfire, bushfire; "false-color" for false colour / NIR / infrared; "ndbi" for NDBI / urban / built-up; "ndmi" for NDMI / moisture / drought; "ndre" for NDRE / chlorophyll / red edge; "single" for single band / grayscale; "true-color" for natural RGB or plain views. Return null or "true-color" when no spectral analysis is requested — do not pick a spectral index just because a place name contains "Bay", "River", "Harbour", "City", or "Forest"',
       },
       stretch_min: {
         type: 'number',
@@ -163,18 +165,20 @@ export function placeQueryVariants(place) {
     if (clean && !out.includes(clean)) out.push(clean);
   };
 
-  // Prefer normalized comma form first when prepositions like "in"/"near"
-  // join a feature and region (e.g. "Ba river in Fiji" -> "Ba river, Fiji"),
-  // while leaving "of" untouched ("Eye of the Sahara", "Bay of Fires").
-  const withoutLeadingThe = trimmed.replace(/^the\s+/i, '');
+  // Strip stray leading prepositions ("near Los Angeles", "around Tokyo Bay",
+  // "over the Ba river in Fiji") before normalizing internal "in"/"near".
+  const strippedPrep = trimmed.replace(/^(?:over|in|near|around|of|at|for|on)\s+/i, '');
+  const withoutLeadingThe = strippedPrep.replace(/^the\s+/i, '');
   const commaForm = withoutLeadingThe.replace(/\s+(?:in|near)\s+/i, ', ');
   if (commaForm !== withoutLeadingThe) add(commaForm);
+  if (strippedPrep !== trimmed) add(withoutLeadingThe);
   add(trimmed);
   if (withoutLeadingThe !== trimmed) add(withoutLeadingThe);
   return out;
 }
 
-const EXPLICIT_TODAY_RE = /\b(?:today|right\s+now)\b/i;
+const EXPLICIT_TODAY_RE = /\b(?:today|this\s+morning|right\s+now)\b/i;
+const OPEN_ENDED_FROM_RE = /\b(?:since|after|from)\b/i;
 
 function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -219,23 +223,19 @@ export function narrowDateWindow(day, minDate, maxDate, halfWindowDays = 15) {
  * future are preserved verbatim so callers can report an accurate message
  * instead of silently substituting imagery from another period.
  */
-function finalizeDateRange(rawFrom, rawTo, todayIso) {
+function finalizeDateRange(rawFrom, rawTo, todayIso, fallbackQuery = '') {
   let dateFrom = isValidIsoDate(rawFrom) ? rawFrom : null;
   let dateTo = isValidIsoDate(rawTo) ? rawTo : null;
 
   if (dateFrom && !dateTo) {
-    dateTo = addDaysIso(dateFrom, 14);
-    dateFrom = addDaysIso(dateFrom, -14);
+    // Open-ended phrases like "since June 2024" run through today; otherwise a
+    // lone date_from (e.g. "Hobart on Dec 2" or "New York yesterday") stays a
+    // single target day so resolveMagicSearch can prioritise that exact date.
+    dateTo = OPEN_ENDED_FROM_RE.test(fallbackQuery) ? todayIso : dateFrom;
   } else if (!dateFrom && dateTo) {
     dateFrom = addDaysIso(dateTo, -30);
   } else if (dateFrom && dateTo) {
     if (dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
-    // Expand an exact single-day extraction into a ±7-day window so Sentinel-2's
-    // 5-day revisit finds a clean 100%-cover pass around that date.
-    if (dateFrom === dateTo) {
-      dateFrom = addDaysIso(dateFrom, -7);
-      dateTo = addDaysIso(dateTo, 7);
-    }
   } else {
     return { dateFrom: null, dateTo: null };
   }
@@ -284,7 +284,7 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
     rawFrom = null;
     rawTo = null;
   }
-  const { dateFrom, dateTo } = finalizeDateRange(rawFrom, rawTo, todayIso);
+  const { dateFrom, dateTo } = finalizeDateRange(rawFrom, rawTo, todayIso, fallbackQuery);
 
   const rawCloud = acceptedValue(answers.max_cloud_cover);
   let cloudCoverMax = null;
@@ -311,19 +311,62 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
   return { place, dateFrom, dateTo, cloudCoverMax, preset, vmin, vmax, gamma };
 }
 
+function dayDelta(fromIso, toIso) {
+  return Math.round(
+    (Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400_000,
+  );
+}
+
 /**
- * Picks the clearest 100%-coverage day (`coverage >= 99.5`) from `itemsByDay`,
- * breaking ties by most recent date. If no day achieves 100% coverage, picks
- * the clearest day within 5 percentage points of the highest available
- * coverage (breaking ties by higher coverage, then most recent date).
+ * Formats a clear user-facing notice when a single-day query (e.g. "Brisbane
+ * today" or "New York yesterday") had no Sentinel-2 overpass on `targetDay`
+ * and Magic Search fell back to the nearest available pass `chosenDay`.
  */
-export function pickBestDay(itemsByDay) {
+export function formatNearestDayNotice(targetDay, chosenDay) {
+  if (!targetDay || !chosenDay || targetDay === chosenDay) return null;
+  const diff = dayDelta(targetDay, chosenDay);
+  const abs = Math.abs(diff);
+  const unit = abs === 1 ? 'day' : 'days';
+  const dir = diff < 0 ? 'earlier' : 'later';
+  return `No Sentinel-2 pass on ${targetDay} — showing nearest pass from ${chosenDay} (${abs} ${unit} ${dir}).`;
+}
+
+/**
+ * Picks the best acquisition day from `itemsByDay`:
+ *  - Normal date ranges (`targetDay = null`): strictly prefers 100%-coverage
+ *    days (`coverage >= 99.5`) with the lowest cloud cover, breaking ties by
+ *    most recent date; falls back to the clearest day within 5% of max cover.
+ *  - Single-day queries (`targetDay = 'YYYY-MM-DD'`): prefers an exact pass on
+ *    `targetDay` first (even if cloudier than an earlier day); otherwise picks
+ *    the nearest 100%-coverage day in time (tie-break: lower cloud, more
+ *    recent), falling back to the nearest day within 5% of max cover.
+ */
+export function pickBestDay(itemsByDay, { targetDay = null } = {}) {
   if (!Array.isArray(itemsByDay) || !itemsByDay.length) return null;
   const usable = itemsByDay.filter((g) => (g.renderItems?.length ?? g.items?.length ?? 0) > 0);
   if (!usable.length) return null;
 
   const cloudOf = (g) => (typeof g.meanCloud === 'number' ? g.meanCloud : 100);
   const coverOf = (g) => (typeof g.coverage === 'number' ? g.coverage : 0);
+
+  if (targetDay) {
+    const exact = usable.find((g) => g.day === targetDay);
+    if (exact) {
+      return { group: exact, isFullCover: coverOf(exact) >= 99.5, isExactDay: true };
+    }
+    const distOf = (g) => Math.abs(dayDelta(targetDay, g.day));
+    const fullCover = usable.filter((g) => coverOf(g) >= 99.5);
+    if (fullCover.length) {
+      fullCover.sort((a, b) => (distOf(a) - distOf(b)) || (cloudOf(a) - cloudOf(b)) || b.day.localeCompare(a.day));
+      return { group: fullCover[0], isFullCover: true, isExactDay: false };
+    }
+    const maxCover = Math.max(...usable.map(coverOf));
+    const topCoverBand = usable.filter((g) => coverOf(g) >= maxCover - 5);
+    topCoverBand.sort(
+      (a, b) => (distOf(a) - distOf(b)) || (cloudOf(a) - cloudOf(b)) || (coverOf(b) - coverOf(a)) || b.day.localeCompare(a.day),
+    );
+    return { group: topCoverBand[0], isFullCover: false, isExactDay: false };
+  }
 
   const fullCover = usable.filter((g) => coverOf(g) >= 99.5);
   if (fullCover.length) {
@@ -374,6 +417,7 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 
 function formatDateSpan(dateFrom, dateTo, isDefaultDates) {
   if (isDefaultDates) return 'last 30 days';
+  if (dateFrom === dateTo) return dateFrom;
   const y1 = Number(dateFrom.slice(0, 4));
   const m1 = Number(dateFrom.slice(5, 7));
   const d1 = Number(dateFrom.slice(8, 10));
@@ -391,8 +435,9 @@ function formatDateSpan(dateFrom, dateTo, isDefaultDates) {
 
 /**
  * Formats a concise human-readable summary of what Magic Search understood
- * (e.g. `"San Francisco Bay · Jun 2023 · MNDWI"` or `"Hobart · last 30 days"`),
- * shown in the modal status while searching and logged in the Activity log.
+ * (e.g. `"San Francisco Bay · Jun 2023 · MNDWI"`, `"Brisbane · 2026-12-04"`,
+ * or `"Hobart · last 30 days"`), shown in the modal status while searching and
+ * logged in the Activity log.
  */
 export function formatMagicPlanLabel({
   label,
@@ -422,7 +467,8 @@ export function formatMagicPlanLabel({
  *   2. Validate dates against Sentinel-2 archive bounds
  *   3. Geocode `place` (or reuse `fallbackBox()`)
  *   4. Query STAC (single fast 100-item call, or clear-sky + fallback for >60d)
- *   5. Pick the clearest 100%-cover day (`pickBestDay`) and narrow wide spans
+ *   5. Pick the clearest 100%-cover day (or exact/nearest pass for single-day
+ *      queries) via `pickBestDay`, and narrow wide spans
  *
  * Performs zero UI/map mutations so failed or aborted searches leave app state
  * completely untouched.
@@ -455,6 +501,7 @@ export async function resolveMagicSearch({
     throw new Error(`No Sentinel-2 scenes exist yet for future dates (${nextDateFrom} to ${nextDateTo}).`);
   }
 
+  const targetDay = !isDefaultDates && nextDateFrom === nextDateTo ? nextDateFrom : null;
   const nextPreset = data.preset || 'true-color';
   const nextCloudCoverMax = typeof data.cloudCoverMax === 'number'
     ? data.cloudCoverMax
@@ -492,15 +539,30 @@ export async function resolveMagicSearch({
   });
   onStatus?.(`Searching ${planLabel}…`);
 
-  const spanDays = Math.round(
-    (Date.parse(`${nextDateTo}T00:00:00Z`) - Date.parse(`${nextDateFrom}T00:00:00Z`)) / 86400_000,
-  );
+  // For single-day queries ("Brisbane today", "New York yesterday", "14 June 2023"),
+  // query a surrounding window so Sentinel-2's ~5-day revisit always finds the
+  // nearest pass when no overpass occurred on that exact day. Look back 10 days
+  // near the present (since future days don't exist yet) and allow +1 day for
+  // "today" so UTC-ahead cities (e.g. Brisbane from US West Coast) aren't clipped.
+  let searchFrom = nextDateFrom;
+  let searchTo = nextDateTo;
+  if (targetDay) {
+    const daysFromToday = dayDelta(targetDay, today);
+    const lookback = daysFromToday <= 7 ? 10 : 7;
+    const utcMax = targetDay === today ? addDaysIso(today, 1) : today;
+    const rawFrom = addDaysIso(targetDay, -lookback);
+    const rawTo = addDaysIso(targetDay, 7);
+    searchFrom = rawFrom < SENTINEL2_MIN_DATE ? SENTINEL2_MIN_DATE : rawFrom;
+    searchTo = rawTo > utcMax ? utcMax : rawTo;
+  }
+
+  const spanDays = dayDelta(searchFrom, searchTo);
   const isWideRange = spanDays > 60;
 
   const evaluate = (rawItems) => {
     const filtered = filterItemsByCloud(rawItems, nextCloudCoverMax);
     const grouped = groupByDay(filtered, targetBox);
-    return { filtered, grouped, picked: pickBestDay(grouped) };
+    return { filtered, grouped, picked: pickBestDay(grouped, { targetDay }) };
   };
 
   let allItems = [];
@@ -515,8 +577,8 @@ export async function resolveMagicSearch({
     const clearCap = Math.min(nextCloudCoverMax, 20);
     allItems = await searchItems({
       bbox: targetBox,
-      dateFrom: nextDateFrom,
-      dateTo: nextDateTo,
+      dateFrom: searchFrom,
+      dateTo: searchTo,
       cloudCoverMax: clearCap,
       collection,
       limit: 100,
@@ -529,8 +591,8 @@ export async function resolveMagicSearch({
     if ((!picked || !picked.isFullCover) && clearCap < nextCloudCoverMax) {
       const fallbackItems = await searchItems({
         bbox: targetBox,
-        dateFrom: nextDateFrom,
-        dateTo: nextDateTo,
+        dateFrom: searchFrom,
+        dateTo: searchTo,
         cloudCoverMax: nextCloudCoverMax < 100 ? nextCloudCoverMax : undefined,
         collection,
         limit: 100,
@@ -552,8 +614,8 @@ export async function resolveMagicSearch({
   } else {
     allItems = await searchItems({
       bbox: targetBox,
-      dateFrom: nextDateFrom,
-      dateTo: nextDateTo,
+      dateFrom: searchFrom,
+      dateTo: searchTo,
       collection,
       limit: 100,
       signal,
@@ -564,20 +626,30 @@ export async function resolveMagicSearch({
   }
 
   if (!picked) {
+    if (targetDay) {
+      throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} around ${targetDay} (${searchFrom} to ${searchTo}).`);
+    }
     throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
   }
 
   const best = picked.group;
-  const { dateFrom, dateTo } = isWideRange
-    ? narrowDateWindow(best.day, nextDateFrom, nextDateTo)
-    : { dateFrom: nextDateFrom, dateTo: nextDateTo };
+  let dateFrom;
+  let dateTo;
   if (isWideRange) {
+    ({ dateFrom, dateTo } = narrowDateWindow(best.day, searchFrom, searchTo));
     allItems = allItems.filter((it) => {
       const d = it.properties?.datetime?.slice(0, 10);
       return !d || (d >= dateFrom && d <= dateTo);
     });
     items = filterItemsByCloud(allItems, nextCloudCoverMax);
     itemsByDay = groupByDay(items, targetBox);
+  } else if (targetDay) {
+    dateFrom = searchFrom;
+    // Keep UTC+1 upper bound only if we actually selected a UTC+1 pass.
+    dateTo = targetDay === today && best.day <= today ? today : searchTo;
+  } else {
+    dateFrom = nextDateFrom;
+    dateTo = nextDateTo;
   }
 
   const vizOverrides = {
@@ -591,6 +663,9 @@ export async function resolveMagicSearch({
     chosenLabel,
     planLabel,
     targetBox,
+    targetDay,
+    isExactDayMatch: !targetDay || best.day === targetDay,
+    nearestDayNotice: targetDay ? formatNearestDayNotice(targetDay, best.day) : null,
     dateFrom,
     dateTo,
     cloudCoverMax: nextCloudCoverMax,
