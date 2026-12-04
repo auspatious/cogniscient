@@ -280,8 +280,8 @@ behaviour should update this file in the same commit. No drift!
   when turning off; gently tilts to `45°` when turning back on while flat
   and zoomed in `>= 8`). Local UI state only, not part of the URL.
 - **Secret 3D sky clouds** (OFF by default, toggled via a tiny `24×24 px`
-  cloud button tucked quietly above the bottom-left scalebar — or auto-on
-  with `?clouds3d=1`): zero extra data is fetched while off. Turning it on
+  cloud button tucked quietly above the bottom-right `(i)` attribution dot —
+  or auto-on with `?clouds3d=1`): zero extra data is fetched while off. Turning it on
   lazily fetches each scene's 20 m `scl` asset (`fetchSclGrid()` /
   nearest-neighbour `warpSclInto()` in `export.js`), builds multi-scale
   cumulus dome heightfields + cirrus density (`buildCloudFields()` in

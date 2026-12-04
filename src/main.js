@@ -101,7 +101,7 @@ subscribe(() => {
 // 3D terrain toggle (enabled by default; local UI state only).
 let terrainEnabled = true;
 // Secret 3D sky clouds toggle — OFF by default so normal previews never fetch
-// SCL. Lives as a tiny button tucked right above the bottom-left scalebar.
+// SCL. Lives as a tiny button tucked right above the bottom-right (i) dot.
 let cloudsEnabled = initialClouds3D();
 let cloudsLoading = false;
 function cloudsActive() {
@@ -193,8 +193,9 @@ async function ensureSclForCurrentCache() {
   }
 }
 
-// Add scalebar first, then the tiny secret cloud button — MapLibre inserts
-// bottom-left controls bottom-up, so the cloud button sits directly above it.
+// Add bottom-left scalebar and tuck the tiny secret cloud button into
+// bottom-right — MapLibre inserts bottom controls bottom-up, so adding it
+// after AttributionControl places it directly above the (i) attribution dot.
 addScaleControl(map);
 map.addControl({
   onAdd() {
@@ -229,7 +230,7 @@ map.addControl({
     cloudsBtn?.parentElement?.remove();
     cloudsBtn = null;
   },
-}, 'bottom-left');
+}, 'bottom-right');
 cloudLayer.setEnabled(cloudsActive());
 
 // Toggle button for hiding/showing the preview overlay without discarding the
