@@ -47,9 +47,11 @@ behaviour should update this file in the same commit. No drift!
      defaulting to True colour RGB when no analysis is specified — explicit
      index names always take precedence over place-name words like "Bay",
      "River", or "Harbour"), and optional display stretch (`stretch_min`,
-     `stretch_max`, `gamma`) directly via Clairic (passing `reference_date`
-     anchored to the user's local calendar date and using a single `text`
-     field + `enum` preset for fast 2-pass extraction), displays the resolved
+     `stretch_max`, `gamma`) directly via Clairic (passing only the user's raw
+     query in `state` with `reference_date` anchored to the user's local
+     calendar date, using a single `text` field + `enum` preset for fast 2-pass
+     extraction, and dropping accidental single-day `today` echoes unless the
+     query explicitly asks for today/that date), displays the resolved
      plan (`formatMagicPlanLabel()`) in the modal status and Activity log,
      visibly applies those settings to the **When** and **What** controls
      (resetting omitted date/cloud filters back to defaults so prior searches
@@ -259,8 +261,12 @@ behaviour should update this file in the same commit. No drift!
 - **Range reads only**: compute pixel windows from the COG geotransform;
   never fetch whole files.
 - **Size warning**: before fetching, show an estimated download size
-  ("fetches ~X MB" - raw fetch traffic, not output file size) with a
-  soft-warning tier, and a hard limit of 10,000 km² for the drawn box.
+  ("fetches ~X MB" — wire-compressed Sentinel-2 COG fetch traffic computed by
+  `estimateBytes()` in `size-estimate.js` from the intersecting `renderItems`
+  count, active unique bands' native 10 m/20 m/60 m GSDs snapped to
+  power-of-2 COG overviews, Deflate uint16 density, and modest multi-tile seam
+  overlap + header overhead, not output file size) with a soft-warning tier,
+  and a hard limit of 10,000 km² for the drawn box.
 - **Cache keying**: the scene cache key includes day, bbox, target width,
   vizMode, the active bands for that mode, and the contributing item IDs, so
   any change that alters the mosaic (including cloud-filter changes)

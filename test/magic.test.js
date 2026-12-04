@@ -116,12 +116,13 @@ describe('isAllowedMagicOrigin', () => {
 });
 
 describe('buildClairicPayload', () => {
-  it('includes reference_date, today date, query text, and typed fields with shared enum preset (single text field)', () => {
+  it('keeps state to the raw query, sets reference_date, anchors relative examples, and uses a single text field + enum preset', () => {
     const payload = buildClairicPayload('Show me the water over San Francisco Bay in June 2023', '2026-12-04');
     expect(payload.model).toBe('clairic');
     expect(payload.reference_date).toBe('2026-12-04');
-    expect(payload.state).toContain('2026-12-04');
-    expect(payload.state).toContain('Show me the water over San Francisco Bay in June 2023');
+    // Never plant todayIso inside `state`, or Clairic echoes today's date on relative phrases.
+    expect(payload.state).toBe('Show me the water over San Francisco Bay in June 2023');
+    expect(payload.state).not.toContain('2026-12-04');
     expect(Object.keys(payload.fields)).toEqual([
       'place',
       'date_from',
@@ -143,7 +144,14 @@ describe('buildClairicPayload', () => {
     expect(payload.fields.date_from.type).toBe('date');
     expect(payload.fields.date_from.instructions).toContain('"June 2023" -> 2023-06-01');
     expect(payload.fields.date_to.instructions).toContain('"June 2023" -> 2023-06-30');
+    expect(payload.fields.date_from.instructions).toContain('"last July" -> 2026-07-01');
+    expect(payload.fields.date_to.instructions).toContain('"last July" -> 2026-07-31');
     expect(payload.fields.max_cloud_cover.type).toBe('number');
+
+    // Before July, "last July" anchors to the previous calendar year.
+    const aprilPayload = buildClairicPayload('Mauritius last july', '2026-04-10');
+    expect(aprilPayload.fields.date_from.instructions).toContain('"last July" -> 2025-07-01');
+    expect(aprilPayload.fields.date_to.instructions).toContain('"last July" -> 2025-07-31');
   });
 });
 
@@ -426,17 +434,32 @@ describe('parseClairicResponse', () => {
     expect(invalidCal.dateTo).toBeNull();
   });
 
-  it('ignores echoed today date from Clairic on recency-only queries', () => {
+  it('ignores echoed today date from Clairic unless the user explicitly asked for today or that exact date', () => {
     const res = {
       answers: {
-        place: { value: 'Hobart', p_null: 0.01 },
+        place: { value: 'Mauritius', p_null: 0.01 },
         date_from: { value: '2026-12-04', p_null: 0.2 },
         date_to: { value: '2026-12-04', p_null: 0.2 },
       },
     };
-    const parsed = parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart');
-    expect(parsed.dateFrom).toBeNull();
-    expect(parsed.dateTo).toBeNull();
+    expect(parseClairicResponse(res, '2026-12-04', 'Most recent clear view over Hobart')).toMatchObject({
+      dateFrom: null,
+      dateTo: null,
+    });
+    expect(parseClairicResponse(res, '2026-12-04', 'Mauritius last july')).toMatchObject({
+      dateFrom: null,
+      dateTo: null,
+    });
+
+    // Explicit "today" or the exact ISO date is preserved (expanded to ±7d clamped to today).
+    expect(parseClairicResponse(res, '2026-12-04', 'Mauritius today')).toMatchObject({
+      dateFrom: '2026-11-27',
+      dateTo: '2026-12-04',
+    });
+    expect(parseClairicResponse(res, '2026-12-04', 'Mauritius 2026-12-04')).toMatchObject({
+      dateFrom: '2026-11-27',
+      dateTo: '2026-12-04',
+    });
   });
 
   it('extracts and snaps stretch_min, stretch_max, and gamma to slider ranges', () => {

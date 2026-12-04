@@ -68,11 +68,14 @@ export function buildClairicPayload(query, todayIso) {
   const prevM = m === 1 ? 12 : m - 1;
   const prevM2 = String(prevM).padStart(2, '0');
   const prevLastDay = String(daysInMonth(prevY, prevM)).padStart(2, '0');
+  const lastJulyY = m > 7 ? y : lastY;
 
   return {
     model: 'clairic',
     reference_date: todayIso,
-    state: `Today is ${todayIso}. Satellite imagery request: ${query}`,
+    // Keep `state` to the user's query only (never plant `todayIso` in `state`,
+    // or Clairic's date extractor echoes today's date on relative phrases).
+    state: query,
     fields: {
       place: {
         type: 'text',
@@ -80,11 +83,11 @@ export function buildClairicPayload(query, todayIso) {
       },
       date_from: {
         type: 'date',
-        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period (e.g. "June 2023" -> 2023-06-01, "Jan 2019" -> 2019-01-01, "October this year" -> ${y}-10-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01, "last month" -> ${prevY}-${prevM2}-01). Return null only when no time or date is mentioned or for "most recent"/"latest" — never return ${todayIso} unless the user explicitly asked for today`,
+        instructions: `First day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "June 2023" -> 2023-06-01, "last July" -> ${lastJulyY}-07-01, "October this year" -> ${y}-10-01, "last year" -> ${lastY}-01-01, "this year" -> ${y}-01-01, "last month" -> ${prevY}-${prevM2}-01). Return null when no time or date is mentioned or for "most recent"/"latest"`,
       },
       date_to: {
         type: 'date',
-        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period (e.g. "June 2023" -> 2023-06-30, "Jan 2019" -> 2019-01-31, "October this year" -> ${y}-10-31, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}, "last month" -> ${prevY}-${prevM2}-${prevLastDay}). Return null only when no time or date is mentioned or for "most recent"/"latest" — never return ${todayIso} unless the user explicitly asked for today or a period ending now`,
+        instructions: `Last day (YYYY-MM-DD) of any requested date, month, year, or relative period anchored to reference_date ${todayIso} (e.g. "June 2023" -> 2023-06-30, "last July" -> ${lastJulyY}-07-31, "October this year" -> ${y}-10-31, "last year" -> ${lastY}-12-31, "this year" -> ${todayIso}, "last month" -> ${prevY}-${prevM2}-${prevLastDay}). Return null when no time or date is mentioned or for "most recent"/"latest"`,
       },
       max_cloud_cover: {
         type: 'number',
@@ -171,7 +174,7 @@ export function placeQueryVariants(place) {
   return out;
 }
 
-const RECENCY_ONLY_RE = /\b(?:most\s+recent|latest|newest|current)\b/i;
+const EXPLICIT_TODAY_RE = /\b(?:today|right\s+now)\b/i;
 
 function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -270,10 +273,11 @@ export function parseClairicResponse(res, todayIso, fallbackQuery = '') {
 
   let rawFrom = acceptedValue(answers.date_from);
   let rawTo = acceptedValue(answers.date_to);
-  // Guard against Clairic echoing the "Today is YYYY-MM-DD" context line when
-  // the user only asked for "most recent" / "latest" with no explicit date.
+  // Guard against Clairic echoing `reference_date` (`todayIso`) as a single-day
+  // result unless the user explicitly asked for "today" or that exact date.
+  const askedForToday = EXPLICIT_TODAY_RE.test(fallbackQuery) || fallbackQuery.includes(todayIso);
   if (
-    RECENCY_ONLY_RE.test(fallbackQuery)
+    !askedForToday
     && rawFrom === todayIso
     && (!rawTo || rawTo === todayIso)
   ) {

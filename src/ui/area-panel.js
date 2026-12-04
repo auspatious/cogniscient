@@ -1,6 +1,7 @@
 import { state, set, subscribe, HARD_LIMIT_KM2 } from '../state.js';
 import { nativePixelWidth, outputSize, sliderRange } from '../overviews.js';
 import { estimateBytes } from '../size-estimate.js';
+import { activeBands } from '../filename.js';
 
 const MIN_WIDTH = 256;
 const STEP = 128;
@@ -20,6 +21,10 @@ function tierLabel(tier) {
 function sizeLabel(s) {
   const mPerPx = s.widthMeters / s.width;
   return `${s.width} × ${s.height} px · ${mPerPx.toFixed(1)} m/px`;
+}
+function formatMb(mb) {
+  if (mb < 1) return '<1 MB';
+  return mb < 10 ? `${mb.toFixed(1)} MB` : `${mb.toFixed(0)} MB`;
 }
 
 function paint(el, onDraw, onUseView, onClear) {
@@ -55,14 +60,22 @@ function paint(el, onDraw, onUseView, onClear) {
     return; // subscribe will re-invoke paint with the clamped value
   }
 
-  const itemCount = state.itemsByDay.find((g) => g.day === state.selectedDay)?.items.length ?? 1;
-  const bandCount = state.vizMode === 'single' ? 1 : state.vizMode === 'index' ? 2 : 3;
+  const group = state.itemsByDay.find((g) => g.day === state.selectedDay);
+  const itemCount = group?.renderItems?.length ?? group?.items.length ?? 1;
+  const bandKeys = Object.values(activeBands(state));
   const sizeNow = outputSize(bbox, currentWidth, state.nativeGSD);
-  const estNow = estimateBytes({ width: sizeNow.width, height: sizeNow.height, itemCount, bands: bandCount });
+  const estNow = estimateBytes({
+    width: sizeNow.width,
+    height: sizeNow.height,
+    widthMeters: sizeNow.widthMeters,
+    heightMeters: sizeNow.heightMeters,
+    itemCount,
+    bandKeys,
+  });
 
   // Skip DOM rebuild when nothing this panel shows has changed — otherwise
   // unrelated state emits (e.g. loading progress) yank the slider mid-drag.
-  const paintKey = `${bbox.join(',')}|${currentWidth}|${sliderMin}|${collapsed}|${itemCount}|${overLimit}|${bandCount}`;
+  const paintKey = `${bbox.join(',')}|${currentWidth}|${sliderMin}|${collapsed}|${itemCount}|${overLimit}|${bandKeys.join(',')}`;
   if (paintKey === lastPaintKey) return;
   lastPaintKey = paintKey;
 
@@ -81,7 +94,7 @@ function paint(el, onDraw, onUseView, onClear) {
       <label class="range-label" for="tw"><span>Resolution</span><span id="tw-val" class="range-val">${sizeLabel(sizeNow)}</span></label>
       <input id="tw" type="range" min="${sliderMin}" max="${sliderMax}" step="${STEP}" value="${currentWidth}" ${collapsed ? 'disabled title="Already at native resolution — nothing smaller to choose from"' : ''} />
     </div>
-    <div id="tw-badge"><span class="badge ${tierClass(estNow.tier)}">fetches ~${estNow.megabytes.toFixed(0)} MB · ${tierLabel(estNow.tier)}</span></div>
+    <div id="tw-badge"><span class="badge ${tierClass(estNow.tier)}">fetches ~${formatMb(estNow.megabytes)} · ${tierLabel(estNow.tier)}</span></div>
     ${overLimit ? `<p class="hint" style="color:var(--danger)">Exceeds ${HARD_LIMIT_KM2.toLocaleString()} km² hard limit — zoom in or redraw smaller.</p>` : ''}
   `;
 
@@ -97,9 +110,16 @@ function paint(el, onDraw, onUseView, onClear) {
   tw.addEventListener('input', (e) => {
     const w = Number(e.target.value);
     const s = outputSize(bbox, w, state.nativeGSD);
-    const est = estimateBytes({ width: s.width, height: s.height, itemCount, bands: bandCount });
+    const est = estimateBytes({
+      width: s.width,
+      height: s.height,
+      widthMeters: s.widthMeters,
+      heightMeters: s.heightMeters,
+      itemCount,
+      bandKeys,
+    });
     twVal.textContent = sizeLabel(s);
-    twBadge.innerHTML = `<span class="badge ${tierClass(est.tier)}">fetches ~${est.megabytes.toFixed(0)} MB · ${tierLabel(est.tier)}</span>`;
+    twBadge.innerHTML = `<span class="badge ${tierClass(est.tier)}">fetches ~${formatMb(est.megabytes)} · ${tierLabel(est.tier)}</span>`;
   });
 
   // Commit on release → triggers refetch.
