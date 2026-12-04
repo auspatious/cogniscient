@@ -1219,14 +1219,31 @@ button:disabled {
   gap: 8px;
 }
 
-.magic-form input {
+.magic-input-wrap {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  padding: 10px 12px;
 }
 
-.magic-form button {
+.magic-form input {
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  padding: 10px 36px 10px 12px;
+}
+
+.magic-input-wrap .clear-btn {
+  right: 6px;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 3px 7px;
+  border-radius: 999px;
+}
+
+.magic-input-wrap .clear-btn[hidden] {
+  display: none;
+}
+
+.magic-form > button {
   flex-shrink: 0;
   padding: 0 16px;
 }
@@ -1303,6 +1320,12 @@ button:disabled {
 
   .magic-form input {
     font-size: 16px;
+    padding-right: 42px;
+  }
+
+  .magic-input-wrap .clear-btn {
+    min-height: 30px;
+    min-width: 30px;
   }
 }
 

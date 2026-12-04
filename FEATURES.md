@@ -31,8 +31,9 @@ behaviour should update this file in the same commit. No drift!
      Cloudflare Workers AI (`@cf/cloudflare/clairic`) via `POST /api/magic-search`
      (`src/magic.js` + `src/ui/magic-search.js`). On fresh visits (when the
      URL has no `bbox`/`datetime` and the `cogniscient_magic_dismissed=1`
-     cookie is not set), the modal opens automatically with clickable
-     example chips, a **Feedback** link (`mailto:cogniscient@auspatious.com`,
+     cookie is not set), the modal opens automatically with an inline clear
+     (`×`) button inside the search input, clickable example chips, a
+     **Feedback** link (`mailto:cogniscient@auspatious.com`,
      pre-filled with the active search query and status/error), a **"Don't
      show this again"** checkbox (saved in a 1-year `SameSite=Lax` cookie),
      and a **"Let me do it myself"** button. A warm-gold sparkle button

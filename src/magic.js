@@ -100,6 +100,7 @@ const EXPLICIT_PRESET_RULES = [
   [/\bnbr\b|burn[\s-]?scar|burn[\s-]?severity|bushfire|wildfire/i, 'nbr'],
   [/\bmndwi\b|flood(?:ing|ed)?|inundat/i, 'mndwi'],
   [/\bndwi\b/i, 'ndwi'],
+  [/water[\s-]?index/i, 'mndwi'],
   [/\bndre\b|chlorophyll|red[\s-]?edge/i, 'ndre'],
   [/\bndmi\b|moisture[\s-]?stress|water[\s-]?stress|drought/i, 'ndmi'],
   [/\bndvi\b|vegetation[\s-]?health/i, 'ndvi'],

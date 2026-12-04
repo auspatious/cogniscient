@@ -26,9 +26,10 @@ export function buildMagicFeedbackHref({ query = '', status = '' } = {}) {
   return `mailto:${MAGIC_FEEDBACK_EMAIL}?${params.toString().replace(/\+/g, '%20')}`;
 }
 
-const EXAMPLES = [
+export const MAGIC_EXAMPLES = [
   'Most recent clear view over Hobart',
   'NDVI over the Ba River, Fiji last month',
+  'Water index over Noumea in September 2019',
   'False colour Eye of the Sahara, max 4500, gamma 1.75',
 ];
 
@@ -67,11 +68,14 @@ export function createMagicSearch({ onSearch }) {
       </div>
       <p class="magic-sub">Describe a place, time and analysis and Cogniscient will frame it and load the clearest view.</p>
       <form id="magic-form" class="magic-form">
-        <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="e.g. Cloud-free burn scar near Hobart last February" aria-label="Describe what you want to see" />
+        <div class="input-with-clear magic-input-wrap">
+          <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="e.g. Cloud-free burn scar near Hobart last February" aria-label="Describe what you want to see" />
+          <button type="button" id="magic-clear" class="clear-btn" aria-label="Clear search" title="Clear" hidden>×</button>
+        </div>
         <button type="submit" id="magic-submit">Search</button>
       </form>
       <div class="magic-examples" aria-label="Example searches">
-        ${EXAMPLES.map((ex) => `<button type="button" class="magic-chip" data-example="${ex.replace(/"/g, '&quot;')}">${ex}</button>`).join('')}
+        ${MAGIC_EXAMPLES.map((ex) => `<button type="button" class="magic-chip" data-example="${ex.replace(/"/g, '&quot;')}">${ex}</button>`).join('')}
       </div>
       <p id="magic-status" class="magic-status" role="status" aria-live="polite" hidden></p>
       <div class="magic-footer">
@@ -87,6 +91,7 @@ export function createMagicSearch({ onSearch }) {
 
   const form = backdrop.querySelector('#magic-form');
   const input = backdrop.querySelector('#magic-input');
+  const clearBtn = backdrop.querySelector('#magic-clear');
   const submitBtn = backdrop.querySelector('#magic-submit');
   const statusEl = backdrop.querySelector('#magic-status');
   const dontShow = backdrop.querySelector('#magic-dont-show');
@@ -99,6 +104,11 @@ export function createMagicSearch({ onSearch }) {
   let openState = false;
   let lastQuery = '';
   let lastStatus = '';
+
+  function syncClear() {
+    clearBtn.hidden = !input.value || busy;
+    clearBtn.disabled = busy;
+  }
 
   function syncFeedbackLink() {
     feedbackLink.href = buildMagicFeedbackHref({
@@ -133,12 +143,14 @@ export function createMagicSearch({ onSearch }) {
     submitBtn.disabled = next;
     submitBtn.textContent = next ? 'Working…' : 'Search';
     chips.forEach((c) => { c.disabled = next; });
+    syncClear();
   }
 
   function open({ focus = true } = {}) {
     openState = true;
     dontShow.checked = hasMagicDismissedCookie();
     setStatus('');
+    syncClear();
     backdrop.hidden = false;
     if (focus) {
       requestAnimationFrame(() => {
@@ -155,6 +167,15 @@ export function createMagicSearch({ onSearch }) {
     backdrop.hidden = true;
     setBusy(false);
     setStatus('');
+  }
+
+  function clearInput() {
+    if (busy) return;
+    input.value = '';
+    lastQuery = '';
+    syncClear();
+    setStatus('');
+    input.focus();
   }
 
   async function runQuery(raw) {
@@ -180,7 +201,11 @@ export function createMagicSearch({ onSearch }) {
     }
   }
 
-  input.addEventListener('input', syncFeedbackLink);
+  input.addEventListener('input', () => {
+    syncClear();
+    syncFeedbackLink();
+  });
+  clearBtn.addEventListener('click', clearInput);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     runQuery(input.value);
@@ -190,6 +215,7 @@ export function createMagicSearch({ onSearch }) {
     chip.addEventListener('click', () => {
       const ex = chip.getAttribute('data-example') || '';
       input.value = ex;
+      syncClear();
       runQuery(ex);
     });
   });

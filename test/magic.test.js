@@ -14,6 +14,7 @@ import {
 } from '../src/magic.js';
 import {
   MAGIC_DISMISSED_COOKIE,
+  MAGIC_EXAMPLES,
   MAGIC_FEEDBACK_EMAIL,
   hasMagicDismissedCookie,
   buildMagicFeedbackHref,
@@ -152,6 +153,8 @@ describe('mapPresetHint', () => {
     expect(mapPresetHint('NDVI over the Ba river in Fiji last month')).toBe('ndvi');
     expect(mapPresetHint('False colour over Sydney Harbour')).toBe('false-color');
     expect(mapExplicitPreset('NDVI over the Ba River, Fiji last month')).toBe('ndvi');
+    expect(mapExplicitPreset('Water index over Noumea in September 2019')).toBe('mndwi');
+    expect(mapExplicitPreset('NDWI water index over Noumea')).toBe('ndwi');
     expect(mapExplicitPreset('False colour over the Eye of the Sahara')).toBe('false-color');
     // Plain geographic names without an analysis word must not trigger a non-RGB preset.
     expect(mapExplicitPreset('Most recent clear view over Hobart')).toBeNull();
@@ -422,6 +425,12 @@ describe('buildMagicFeedbackHref', () => {
     });
     expect(withContext).toContain('Search%3A%20Clear%20Hobart%20last%20month');
     expect(withContext).toContain('Status%3A%20Magic%20search%20failed');
+  });
+});
+
+describe('MAGIC_EXAMPLES', () => {
+  it('includes the Noumea September 2019 water index example', () => {
+    expect(MAGIC_EXAMPLES).toContain('Water index over Noumea in September 2019');
   });
 });
 
