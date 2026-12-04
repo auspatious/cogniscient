@@ -27,6 +27,35 @@ behaviour should update this file in the same commit. No drift!
      a region box is drawn, the search pill collapses into a compact
      magnifying-glass circle (tap to expand, dismiss to re-collapse; expands
      automatically again if the box is cleared).
+   - **Magic Search**: a separate natural-language search modal powered by
+     Cloudflare Workers AI (`@cf/cloudflare/clairic`) via `POST /api/magic-search`
+     (`src/magic.js` + `src/ui/magic-search.js`). On fresh visits (when the
+     URL has no `bbox`/`datetime` and the `cogniscient_magic_dismissed=1`
+     cookie is not set), the modal opens automatically with clickable
+     example chips, a **Feedback** link (`mailto:cogniscient@auspatious.com`,
+     pre-filled with the active search query and status/error), a **"Don't
+     show this again"** checkbox (saved in a 1-year `SameSite=Lax` cookie),
+     and a **"Let me do it myself"** button. A warm-gold sparkle button
+     (`#magic-btn`) tucked right beside the top-left Place search reopens
+     Magic Search anytime regardless of the cookie. Submitting a query
+     extracts place, timeframe, cloud cover cap, spectral preset
+     (`NDVI`, `NBR`, `MNDWI`, etc., defaulting to True colour RGB when no
+     analysis is specified — explicit index names always take precedence
+     over place-name words like "River" or "Harbour"), and optional display
+     stretch (`stretch_min`, `stretch_max`, `gamma`) directly via Clairic,
+     visibly applies those settings to the **When** and **What** controls (resetting
+     omitted date/cloud filters back to defaults so prior searches never
+     stick), geocodes the place (retrying preposition forms like
+     `"Ba river in Fiji"` as `"Ba river, Fiji"`), frames an export box
+     safely under `HARD_LIMIT_KM2` (`fitBoxUnderLimit()`), jumps there,
+     searches STAC, and automatically loads the clearest 100%-coverage
+     image (`pickBestDay()`, lowest cloud cover with most-recent tie-break;
+     explicit dates and cloud percentages are only applied when requested,
+     keeping default 30-day / 100% Max clouds controls untouched otherwise).
+     All fallible steps (Clairic parsing, geocoding, STAC
+     search, and scene availability) complete before any map, box, filter,
+     or preview state is mutated, so failed searches leave the current view
+     completely untouched.
 2. **Draw a box**: the user draws a rectangle on the map (click-drag on
    desktop, single-finger touch-drag on mobile; multi-touch is ignored and
    Escape or the top info tray's Cancel button aborts without clearing an
@@ -423,7 +452,17 @@ behaviour should update this file in the same commit. No drift!
     exact shared area, day, bands/index, colormap, and stretch using the same
     pure-JS pipeline (`worker/og.js`, `usePool: false`) and caches it at the
     Cloudflare edge (`caches.default`). Static assets under `/assets/*`
-    bypass the Worker via `run_worker_first: ["/", "/og.jpg"]`.
+    bypass the Worker via `run_worker_first: ["/", "/og.jpg", "/api/magic-search"]`.
+  - **Magic Search endpoint (`/api/magic-search`)**: calls Cloudflare
+    Workers AI `@cf/cloudflare/clairic` via the Worker `AI` binding (no
+    external API keys), locked strictly to same-origin requests from
+    `https://cogniscient.auspatious.com` and Cloudflare preview builds under
+    `https://(*-)image-exporter.alex-e5b.workers.dev` (`Origin` +
+    `Sec-Fetch-Site: same-origin`, localhost allowed only when serving
+    locally, no CORS headers), protected by native Workers `ratelimits`
+    (per-IP `15 req / 60s` + global circuit breaker `200 req / 60s`), capped
+    at 240 characters, and edge-cached 1 hour per normalized `(today, query)`
+    in `caches.default`.
 - Live at https://cogniscient.auspatious.com/.
 - Apache 2.0 licensed; credits to Auspatious, Element 84 / Earth Search,
   Copernicus Sentinel-2 on AWS Open Data, DEA notebook, MapTiler / OSM.

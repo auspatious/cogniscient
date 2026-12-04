@@ -1,7 +1,7 @@
 import { area } from '@turf/area';
 import { bboxPolygon } from '@turf/bbox-polygon';
-import { state, set, subscribe, HARD_LIMIT_KM2 } from './state.js';
-import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl, addScaleControl } from './map.js';
+import { state, set, subscribe, HARD_LIMIT_KM2, DEFAULT_STATE, defaultDateRange } from './state.js';
+import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl, addScaleControl, jumpToWithVfx } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
@@ -11,16 +11,18 @@ import { buildCloudFields } from './cloud-fields.js';
 import { groupByDay } from './mosaic.js';
 import { streamComposite, fetchSclGrid, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlobAsync } from './export.js';
 import { outputSize } from './overviews.js';
-import { placeLabel, placeName } from './geocode.js';
+import { placeLabel, placeName, searchPlaces } from './geocode.js';
 import { renderPlaceSearch } from './ui/place-search.js';
 import { renderAreaPanel } from './ui/area-panel.js';
 import { renderItemsPanel } from './ui/items-panel.js';
-import { renderVisualisePanel } from './ui/visualise-panel.js';
+import { renderVisualisePanel, applyPreset } from './ui/visualise-panel.js';
 import { renderSharePanel } from './ui/share-panel.js';
 import { renderStatusPanel } from './ui/status-panel.js';
 import { createMobileSheet } from './ui/mobile-sheet.js';
 import { createTopTray } from './ui/top-tray.js';
+import { createMagicSearch, SPARKLE_ICON } from './ui/magic-search.js';
 import { computeInsetBbox } from './view-bbox.js';
+import { pickBestDay, fitBoxUnderLimit, placeQueryVariants } from './magic.js';
 import { buildStacProvenance } from './stac-provenance.js';
 import { log, onLog } from './log.js';
 import { parseParams, buildParams, urlStateToPatch } from './url-state.js';
@@ -269,7 +271,7 @@ function syncSheetContext() {
 }
 
 let searchFocused = false;
-const TRAY_NOTIFY_RE = /^(Preview ready\.|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
+const TRAY_NOTIFY_RE = /^(Preview ready\.|Magic:|Saved |Share link |Shared link\.|Box:|Cleared box\.|Cancelled drawing\.)/;
 onLog((cls, msg) => {
   if (searchFocused && cls !== 'err') return;
   if (cls === 'err' || cls === 'warn' || TRAY_NOTIFY_RE.test(msg)) {
@@ -336,6 +338,13 @@ const placeSearch = renderPlaceSearch(document.getElementById('map-search'), {
   },
 });
 subscribe((s) => placeSearch.setCompact(!!s.drawnBbox));
+
+const magicSearch = createMagicSearch({ onSearch: runMagicSearch });
+const magicBtn = document.getElementById('magic-btn');
+if (magicBtn) {
+  magicBtn.innerHTML = SPARKLE_ICON;
+  magicBtn.addEventListener('click', () => magicSearch.open());
+}
 renderAreaPanel(document.getElementById('panel-where'), {
   onDraw: () => {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
@@ -374,6 +383,8 @@ map.on('load', () => {
     draw.setBbox(urlState.bbox);
     onDrawnBbox({ bbox: urlState.bbox, fromRestore: true });
     if (urlState.selectedDatetime) set({ selectedDay: urlState.selectedDatetime });
+  } else if (!urlState.selectedDatetime && magicSearch.shouldAutoOpen()) {
+    magicSearch.open({ focus: !mobileSheet.isMobile() });
   }
   runSearch();
 });
@@ -384,13 +395,16 @@ map.on('moveend', () => runSearch(true));
 let mapReady = false;
 let searchAbort = null;
 let searchTimer = null;
+let magicSearchActive = false;
+let magicSearchAbort = null;
 async function runSearch(debounce = false) {
+  if (magicSearchActive) return;
   if (debounce) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => runSearch(false), 250);
     return;
   }
-  if (!mapReady) return;
+  if (!mapReady || magicSearchActive) return;
   if (map.getZoom() < state.minSearchZoom) {
     setFootprints(map, []);
     set({ allItems: [], items: [], itemsByDay: [] });
@@ -430,6 +444,139 @@ function applyCloudFilter(maxCloud) {
   const itemsByDay = groupByDay(items, state.drawnBbox);
   set({ cloudCoverMax: maxCloud, items, itemsByDay });
   syncFootprints();
+}
+
+async function runMagicSearch(query, { onStatus } = {}) {
+  magicSearchActive = true;
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  magicSearchAbort?.abort();
+  const controller = new AbortController();
+  magicSearchAbort = controller;
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const res = await fetch('/api/magic-search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, today }),
+      signal: controller.signal,
+    });
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      throw new Error(data?.error || 'Magic search is unavailable right now.');
+    }
+
+    // Compute target filters locally — do not mutate app state, map, box, or
+    // preview until geocoding, STAC search, and day selection all succeed.
+    const defaults = defaultDateRange();
+    const nextDateFrom = data.dateFrom || defaults.dateFrom;
+    const nextDateTo = data.dateTo || defaults.dateTo;
+    const nextPreset = data.preset || 'true-color';
+    const nextCloudCoverMax = typeof data.cloudCoverMax === 'number'
+      ? data.cloudCoverMax
+      : DEFAULT_STATE.cloudCoverMax;
+
+    let targetBox = null;
+    let chosenLabel = data.place || '';
+    if (data.place) {
+      onStatus?.(`Finding ${data.place}…`);
+      let found = [];
+      for (const variant of placeQueryVariants(data.place)) {
+        found = await searchPlaces(variant, controller.signal);
+        if (found.length) break;
+      }
+      if (!found.length) {
+        throw new Error(`Couldn't find "${data.place}". Try a nearby city or landmark.`);
+      }
+      chosenLabel = found[0].title || found[0].label || data.place;
+      targetBox = fitBoxUnderLimit(found[0].bbox);
+    } else if (state.drawnBbox) {
+      targetBox = state.drawnBbox;
+    } else if (map.getZoom() >= state.minSearchZoom) {
+      const rect = map.getContainer().getBoundingClientRect();
+      targetBox = computeInsetBbox({
+        width: rect.width,
+        height: rect.height,
+        topInset: mobileSheet.getTopInsetForView(),
+        bottomInset: mobileSheet.getBottomInsetForView(),
+        fraction: 0.7,
+        unproject: (pt) => map.unproject(pt),
+      });
+    } else {
+      throw new Error('Mention a place (like "Hobart" or "Barossa Valley") or zoom in first.');
+    }
+
+    onStatus?.(`Finding clearest view of ${chosenLabel || 'area'}…`);
+    const allItems = await searchItems({
+      bbox: targetBox,
+      dateFrom: nextDateFrom,
+      dateTo: nextDateTo,
+      collection: state.collection,
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) return false;
+
+    const items = filterItemsByCloud(allItems, nextCloudCoverMax);
+    const itemsByDay = groupByDay(items, targetBox);
+    const picked = pickBestDay(itemsByDay);
+
+    if (!picked) {
+      throw new Error(`No Sentinel-2 scenes found for ${chosenLabel || 'that area'} (${nextDateFrom} to ${nextDateTo}).`);
+    }
+
+    // Everything succeeded — commit filters, preset, map camera, box, and day atomically.
+    set({
+      dateFrom: nextDateFrom,
+      dateTo: nextDateTo,
+      cloudCoverMax: nextCloudCoverMax,
+    });
+    const vizOverrides = {
+      ...(typeof data.vmin === 'number' ? { vmin: data.vmin } : {}),
+      ...(typeof data.vmax === 'number' ? { vmax: data.vmax } : {}),
+      ...(typeof data.gamma === 'number' ? { gamma: data.gamma } : {}),
+    };
+    applyPreset(nextPreset, Object.keys(vizOverrides).length ? vizOverrides : null);
+
+    const padding = mobileSheet.getFitBoundsPadding();
+    const bounds = [[targetBox[0], targetBox[1]], [targetBox[2], targetBox[3]]];
+    const camera = map.cameraForBounds(bounds, { padding, maxZoom: 14 });
+    if (!camera || !jumpToWithVfx(map, camera)) {
+      map.fitBounds(bounds, { padding, maxZoom: 14 });
+    }
+
+    draw.setBbox(targetBox);
+    onDrawnBbox({ bbox: targetBox, fromRestore: true });
+    if (mobileSheet.isMobile()) mobileSheet.setState('peek');
+
+    set({ allItems, items, itemsByDay });
+    syncFootprints();
+
+    const best = picked.group;
+    selectDay(best.day);
+
+    const cloudStr = best.meanCloud == null ? '' : `${best.meanCloud.toFixed(0)}% cloud`;
+    const coverStr = best.coverage == null ? '' : `${best.coverage.toFixed(0)}% cover`;
+    const presetPart = nextPreset !== 'true-color' ? nextPreset.toUpperCase() : '';
+    const summary = [
+      chosenLabel || 'Area',
+      best.day,
+      [cloudStr, coverStr].filter(Boolean).join(', '),
+      presetPart,
+    ].filter(Boolean).join(' · ');
+    log.ok(`Magic: ${summary}`);
+    return true;
+  } finally {
+    if (magicSearchAbort === controller) {
+      magicSearchActive = false;
+      magicSearchAbort = null;
+    }
+  }
 }
 
 function syncFootprints() {

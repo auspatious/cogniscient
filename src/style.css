@@ -737,12 +737,30 @@ button:disabled {
   display: none;
 }
 
+.map-search-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.map-search-row .magic-btn {
+  pointer-events: auto;
+  flex-shrink: 0;
+  color: var(--accent-2);
+}
+
+.map-search-row .magic-btn:hover {
+  border-color: var(--accent-2);
+  color: #fff;
+}
+
 .map-search {
   position: relative;
   z-index: 2;
   pointer-events: auto;
   width: 240px;
-  max-width: calc(100vw - 84px);
+  max-width: calc(100vw - 132px);
   transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1081,6 +1099,211 @@ button:disabled {
   border-radius: 999px;
   background: var(--border);
   margin: 0 auto;
+}
+
+/* Magic Search modal */
+.magic-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 10, 12, 0.62);
+  backdrop-filter: blur(6px);
+  animation: results-in 150ms ease-out;
+}
+
+.magic-backdrop[hidden] {
+  display: none;
+}
+
+.magic-dialog {
+  width: min(480px, 100%);
+  background: rgba(28, 28, 31, 0.96);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.magic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.magic-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.magic-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.magic-feedback:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(25, 75, 253, 0.16);
+}
+
+.magic-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.magic-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(25, 75, 253, 0.2);
+  border: 1px solid rgba(251, 194, 123, 0.4);
+  color: var(--accent-2);
+}
+
+.magic-dialog h2 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.1em;
+}
+
+.magic-close {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.magic-close:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.magic-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.magic-form {
+  display: flex;
+  gap: 8px;
+}
+
+.magic-form input {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  padding: 10px 12px;
+}
+
+.magic-form button {
+  flex-shrink: 0;
+  padding: 0 16px;
+}
+
+.magic-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.magic-chip {
+  min-height: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.magic-chip:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(25, 75, 253, 0.16);
+}
+
+.magic-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--accent-2);
+}
+
+.magic-status[data-tone="err"] {
+  color: var(--danger);
+}
+
+.magic-status[hidden] {
+  display: none;
+}
+
+.magic-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.magic-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.magic-checkbox input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+@media (max-width: 768px) {
+  .magic-dialog {
+    padding: 16px;
+  }
+
+  .magic-form input {
+    font-size: 16px;
+  }
 }
 
 /* ── Mobile bottom-sheet layout (<= 768px) ─────────────────────────────── */
