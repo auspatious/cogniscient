@@ -69,7 +69,7 @@ export function createMagicSearch({ onSearch }) {
       </div>
       <p class="magic-sub">Describe a place, time and analysis and Cogniscient will frame it and load the clearest view.</p>
       <form id="magic-form" class="magic-form">
-        <div class="input-with-clear magic-input-wrap">
+        <div class="magic-input-wrap">
           <input id="magic-input" type="text" maxlength="240" autocomplete="off" placeholder="${MAGIC_PLACEHOLDER}" aria-label="Describe what you want to see" />
           <button type="button" id="magic-clear" class="clear-btn" aria-label="Clear search" title="Clear" hidden>×</button>
         </div>
@@ -156,7 +156,9 @@ export function createMagicSearch({ onSearch }) {
     if (focus) {
       requestAnimationFrame(() => {
         input.focus();
-        input.select();
+        if (!window.matchMedia?.('(pointer: coarse)').matches) {
+          input.select();
+        }
       });
     }
   }

@@ -1234,17 +1234,40 @@ button:disabled {
 .magic-input-wrap {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 6px 0 12px;
+  transition: border-color 0.15s;
+}
+
+.magic-input-wrap:focus-within {
+  border-color: var(--accent);
 }
 
 .magic-form input {
-  width: 100%;
+  flex: 1;
   min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: inherit;
   font-size: 14px;
-  padding: 10px 36px 10px 12px;
+  padding: 10px 0;
+}
+
+.magic-form input::placeholder {
+  color: var(--muted);
 }
 
 .magic-input-wrap .clear-btn {
-  right: 6px;
+  position: static;
+  transform: none;
+  flex-shrink: 0;
   min-height: 24px;
   min-width: 24px;
   padding: 3px 7px;
@@ -1332,7 +1355,6 @@ button:disabled {
 
   .magic-form input {
     font-size: 16px;
-    padding-right: 42px;
   }
 
   .magic-input-wrap .clear-btn {
