@@ -121,9 +121,7 @@ export function createMagicSearch({ onSearch, onCancel }) {
   }
 
   function persistPreference() {
-    if (dontShow.checked) {
-      setMagicDismissedCookie(true);
-    }
+    setMagicDismissedCookie(dontShow.checked);
   }
 
   function setStatus(message, tone = 'info') {
@@ -234,6 +232,7 @@ export function createMagicSearch({ onSearch, onCancel }) {
     });
   });
 
+  dontShow.addEventListener('change', persistPreference);
   skipBtn.addEventListener('click', close);
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener('click', (e) => {
