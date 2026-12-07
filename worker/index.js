@@ -223,9 +223,31 @@ async function handleMagicSearch(request, url, env, ctx) {
   }
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
+
+/**
+ * Redirects plain HTTP requests to HTTPS on all non-local hosts.
+ * Uses 301 for GET/HEAD and 308 for other methods so POST bodies/methods are preserved.
+ */
+export function httpsRedirect(request, url = new URL(request.url)) {
+  if (url.protocol !== 'http:' || LOCAL_HOSTS.has(url.hostname)) {
+    return null;
+  }
+  const target = new URL(url.href);
+  target.protocol = 'https:';
+  const status = request.method === 'GET' || request.method === 'HEAD' ? 301 : 308;
+  return new Response(null, {
+    status,
+    headers: { Location: target.href },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    const redirect = httpsRedirect(request, url);
+    if (redirect) return redirect;
 
     if (url.pathname === '/api/magic-search') {
       return handleMagicSearch(request, url, env, ctx);
