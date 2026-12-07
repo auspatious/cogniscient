@@ -24,6 +24,8 @@ import {
   MAGIC_FEEDBACK_EMAIL,
   MAGIC_PLACEHOLDER,
   hasMagicDismissedCookie,
+  setMagicDismissedCookie,
+  createMagicSearch,
   buildMagicFeedbackHref,
 } from '../src/ui/magic-search.js';
 import worker from '../worker/index.js';
@@ -1027,6 +1029,115 @@ describe('hasMagicDismissedCookie', () => {
     expect(hasMagicDismissedCookie(`${MAGIC_DISMISSED_COOKIE}=0`)).toBe(false);
     expect(hasMagicDismissedCookie(`other=1; ${MAGIC_DISMISSED_COOKIE}=1; theme=dark`)).toBe(true);
     expect(hasMagicDismissedCookie(`${MAGIC_DISMISSED_COOKIE}=1`)).toBe(true);
+  });
+
+  it('unsets the dismissed cookie when "Don\'t show this again" is unchecked', () => {
+    const originalDocument = globalThis.document;
+    const originalWindow = globalThis.window;
+    const originalRaf = globalThis.requestAnimationFrame;
+
+    // Minimal cookie-jar + DOM stub so we can exercise createMagicSearch in Node.
+    const cookies = new Map();
+    const makeEl = () => {
+      const listeners = new Map();
+      return {
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: '',
+        href: '',
+        textContent: '',
+        dataset: {},
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, event = {}) {
+          for (const fn of listeners.get(type) || []) fn(event);
+        },
+        focus() {},
+        select() {},
+        getAttribute() { return ''; },
+      };
+    };
+
+    const els = {
+      '#magic-form': makeEl(),
+      '#magic-input': makeEl(),
+      '#magic-clear': makeEl(),
+      '#magic-submit': makeEl(),
+      '#magic-status': makeEl(),
+      '#magic-dont-show': makeEl(),
+      '#magic-skip': makeEl(),
+      '#magic-close': makeEl(),
+      '#magic-feedback': makeEl(),
+    };
+    const backdrop = {
+      ...makeEl(),
+      innerHTML: '',
+      querySelector: (sel) => els[sel],
+      querySelectorAll: () => [],
+    };
+
+    globalThis.document = {
+      get cookie() {
+        return [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+      },
+      set cookie(raw) {
+        const parts = String(raw).split(';').map((p) => p.trim());
+        const [name, ...rest] = parts[0].split('=');
+        const value = rest.join('=');
+        const maxAgePart = parts.find((p) => p.toLowerCase().startsWith('max-age='));
+        const maxAge = maxAgePart ? Number(maxAgePart.split('=')[1]) : undefined;
+        if (maxAge !== undefined && maxAge <= 0) cookies.delete(name);
+        else cookies.set(name, value);
+      },
+      createElement: () => backdrop,
+      body: { appendChild() {} },
+    };
+    globalThis.window = {
+      addEventListener() {},
+      matchMedia: () => ({ matches: false }),
+    };
+    globalThis.requestAnimationFrame = () => {};
+
+    try {
+      const magic = createMagicSearch({ onSearch: () => true });
+
+      // Initially not dismissed.
+      expect(magic.shouldAutoOpen()).toBe(true);
+
+      // Checking "Don't show this again" sets the cookie immediately.
+      magic.open({ focus: false });
+      expect(els['#magic-dont-show'].checked).toBe(false);
+      els['#magic-dont-show'].checked = true;
+      els['#magic-dont-show'].dispatch('change');
+      expect(hasMagicDismissedCookie()).toBe(true);
+      expect(magic.shouldAutoOpen()).toBe(false);
+      magic.close();
+      expect(hasMagicDismissedCookie()).toBe(true);
+
+      // Re-opening reflects the cookie; unchecking clears it immediately and keeps it cleared on close.
+      magic.open({ focus: false });
+      expect(els['#magic-dont-show'].checked).toBe(true);
+      els['#magic-dont-show'].checked = false;
+      els['#magic-dont-show'].dispatch('change');
+      expect(hasMagicDismissedCookie()).toBe(false);
+      expect(magic.shouldAutoOpen()).toBe(true);
+      magic.close();
+      expect(hasMagicDismissedCookie()).toBe(false);
+      expect(magic.shouldAutoOpen()).toBe(true);
+
+      // Direct helper sanity check.
+      setMagicDismissedCookie(true);
+      expect(hasMagicDismissedCookie()).toBe(true);
+      setMagicDismissedCookie(false);
+      expect(hasMagicDismissedCookie()).toBe(false);
+    } finally {
+      globalThis.document = originalDocument;
+      globalThis.window = originalWindow;
+      globalThis.requestAnimationFrame = originalRaf;
+    }
   });
 });
 
