@@ -43,11 +43,8 @@ export function setBasemap(map, id) {
 const TERRAIN_SOURCE_ID = 'terrain-dem';
 const TERRAIN_SOURCE = {
   type: 'raster-dem',
-  tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-  tileSize: 256,
-  maxzoom: 15,
+  url: 'https://tiles.mapterhorn.com/tilejson.json',
   encoding: 'terrarium',
-  attribution: 'Terrain © Mapzen / AWS Open Data',
 };
 
 export function applyTerrain(map, enabled, exaggeration = 1.5) {
