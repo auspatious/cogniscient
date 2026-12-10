@@ -4,6 +4,15 @@
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
+export const FOOTPRINT_LAYER_IDS = [
+  'stac-items-fill',
+  'stac-items-outline',
+  'stac-selected-fill',
+  'stac-selected-outline',
+  'stac-hover-fill',
+  'stac-hover-outline',
+];
+
 export function addFootprintLayers(map) {
   map.addSource('stac-items', { type: 'geojson', data: EMPTY });
   map.addSource('stac-selected', { type: 'geojson', data: EMPTY });
@@ -95,4 +104,16 @@ export function setSelected(map, items) {
  */
 export function setHoverItem(map, item) {
   map.getSource('stac-hover')?.setData({ type: 'FeatureCollection', features: item ? [item] : [] });
+}
+
+/**
+ * Show or hide all STAC footprint layers on the map without clearing data.
+ */
+export function setFootprintsVisible(map, visible) {
+  const visibility = visible ? 'visible' : 'none';
+  for (const id of FOOTPRINT_LAYER_IDS) {
+    if (map.getLayer(id)) {
+      map.setLayoutProperty(id, 'visibility', visibility);
+    }
+  }
 }

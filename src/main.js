@@ -3,7 +3,7 @@ import { bboxPolygon } from '@turf/bbox-polygon';
 import { state, set, subscribe, HARD_LIMIT_KM2, DEFAULT_STATE, defaultDateRange } from './state.js';
 import { createMap, BASEMAPS, setBasemap, applyTerrain, createLocateControl, addScaleControl, jumpToWithVfx } from './map.js';
 import { searchItems, filterItemsByCloud } from './stac.js';
-import { addFootprintLayers, setFootprints, setSelected } from './footprint-layer.js';
+import { addFootprintLayers, setFootprints, setSelected, setFootprintsVisible } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
 import { createPreviewLayer } from './preview-layer.js';
 import { createCloudLayer } from './cloud-layer.js';
@@ -68,6 +68,8 @@ const GLYPH_EARTH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"
 const GLYPH_MAP = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`;
 const GLYPH_TERRAIN_ON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9.5 7 14 15l2.5-3.5L21 19H3Z"/></svg>`;
 const GLYPH_TERRAIN_OFF = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9.5 7 14 15l2.5-3.5L21 19H3Z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
+const GLYPH_FOOTPRINTS_ON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>`;
+const GLYPH_FOOTPRINTS_OFF = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
 const GLYPH_SECRET_CLOUD = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 18h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.7 8.4 3.8 3.8 0 0 0 6.5 18Z"/></svg>`;
 const GLYPH_EYE_OPEN = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const GLYPH_EYE_CLOSED = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 5.2A10.4 10.4 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a18.2 18.2 0 0 1-3.1 3.9"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="M6.6 6.6A17.8 17.8 0 0 0 2 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.2-.9"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
@@ -234,6 +236,26 @@ map.addControl({
 }, 'bottom-right');
 cloudLayer.setEnabled(cloudsActive());
 
+// Toggle button for hiding/showing STAC scene footprints on the map; local UI state only.
+let footprintsVisible = true;
+const footprintsBtn = document.getElementById('footprints-btn');
+function refreshFootprintsBtn() {
+  if (!footprintsBtn) return;
+  const tip = footprintsVisible
+    ? 'STAC footprints visible — click to hide'
+    : 'STAC footprints hidden — click to show';
+  footprintsBtn.innerHTML = footprintsVisible ? GLYPH_FOOTPRINTS_ON : GLYPH_FOOTPRINTS_OFF;
+  footprintsBtn.title = tip;
+  footprintsBtn.setAttribute('aria-label', tip);
+  footprintsBtn.setAttribute('aria-pressed', footprintsVisible ? 'true' : 'false');
+}
+footprintsBtn?.addEventListener('click', () => {
+  footprintsVisible = !footprintsVisible;
+  setFootprintsVisible(map, footprintsVisible);
+  refreshFootprintsBtn();
+});
+refreshFootprintsBtn();
+
 // Toggle button for hiding/showing the preview overlay without discarding the
 // cached fetch. Hidden until a preview is loaded; local UI state only.
 let previewVisible = true;
@@ -377,6 +399,7 @@ renderSharePanel(document.getElementById('panel-share'), { onDownload: download,
 map.on('style.load', () => {
   applyTerrain(map, terrainEnabled);
   addFootprintLayers(map);
+  setFootprintsVisible(map, footprintsVisible);
   if (state.drawnBbox) draw.setBbox(state.drawnBbox);
   previewLayer.attach(map);
   cloudLayer?.attach(map);
