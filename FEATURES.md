@@ -300,8 +300,9 @@ behaviour should update this file in the same commit. No drift!
     `'style.load'` (fires on every style change, unlike `'load'`, which
     fires once ever) so switching basemap never loses the current terrain,
     box, or preview.
-- **3D terrain**: enabled by default using AWS Open Data Mapzen Terrarium
-  elevation tiles (`raster-dem`, `encoding: 'terrarium'`, `exaggeration: 1.5`,
+- **3D terrain**: enabled by default using Mapterhorn Terrarium
+  elevation tiles (`https://tiles.mapterhorn.com/tilejson.json`, `raster-dem`,
+  `encoding: 'terrarium'`, `exaggeration: 1.5`,
   `maxPitch: 85`, `NavigationControl({ visualizePitch: true })` via
   `applyTerrain()` in `map.js`). Directly below the basemap circle, a
   circular mountain glyph button (`#terrain-btn`, mountain when on, slashed
