@@ -487,6 +487,56 @@ button:disabled {
   cursor: pointer;
 }
 
+.day-date {
+  display: block;
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.metric-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.metric-badge.tone-ok {
+  color: var(--ok);
+  background: rgba(123, 196, 127, 0.13);
+  border-color: rgba(123, 196, 127, 0.28);
+}
+
+.metric-badge.tone-warn {
+  color: var(--warn);
+  background: rgba(229, 180, 55, 0.13);
+  border-color: rgba(229, 180, 55, 0.28);
+}
+
+.metric-badge.tone-danger {
+  color: var(--danger);
+  background: rgba(229, 106, 106, 0.13);
+  border-color: rgba(229, 106, 106, 0.28);
+}
+
+.metric-badge.tone-neutral {
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border);
+}
+
 .expand-btn {
   flex: 0 0 auto;
   background: transparent;
@@ -547,6 +597,7 @@ button:disabled {
 .stac-item-row {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 8px;
   padding: 6px 10px 6px 20px;
   font-size: 11px;
@@ -717,6 +768,205 @@ button:disabled {
   gap: 6px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
+}
+
+/* Native charcoal + ausblue Flatpickr theme (overrides flatpickr/dark.css) */
+.flatpickr-calendar {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  font-family: inherit;
+  overflow: hidden;
+}
+
+.flatpickr-calendar::before,
+.flatpickr-calendar::after {
+  display: none;
+}
+
+.fp-presets {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.fp-preset-btn {
+  flex: 1;
+  min-height: 0;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.fp-preset-btn:hover {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.fp-preset-btn.active {
+  background: rgba(25, 75, 253, 0.22);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.flatpickr-months {
+  background: var(--panel);
+  padding: 6px 4px 2px;
+}
+
+.flatpickr-months .flatpickr-month,
+.flatpickr-weekdays,
+span.flatpickr-weekday {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.flatpickr-current-month {
+  font-size: 14px;
+  font-weight: 500;
+  padding-top: 6px;
+}
+
+.flatpickr-current-month .flatpickr-monthDropdown-months {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+  border-radius: 6px;
+}
+
+.flatpickr-current-month .flatpickr-monthDropdown-months:hover,
+.flatpickr-current-month .numInputWrapper:hover {
+  background: var(--panel-2);
+}
+
+.flatpickr-current-month .flatpickr-monthDropdown-months .flatpickr-monthDropdown-month {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.flatpickr-current-month input.cur-year {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.flatpickr-months .flatpickr-prev-month,
+.flatpickr-months .flatpickr-next-month {
+  color: var(--muted);
+  fill: var(--muted);
+  top: 6px;
+  border-radius: 6px;
+}
+
+.flatpickr-months .flatpickr-prev-month:hover,
+.flatpickr-months .flatpickr-next-month:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.flatpickr-months .flatpickr-prev-month:hover svg,
+.flatpickr-months .flatpickr-next-month:hover svg {
+  fill: var(--text);
+}
+
+span.flatpickr-weekday {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.flatpickr-days {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 4px 0 6px;
+}
+
+.flatpickr-day {
+  color: var(--text);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flatpickr-day:hover,
+.flatpickr-day:focus,
+.flatpickr-day.prevMonthDay:hover,
+.flatpickr-day.nextMonthDay:hover {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.flatpickr-day.today {
+  border-color: var(--accent-2);
+}
+
+.flatpickr-day.today:hover,
+.flatpickr-day.today:focus {
+  background: rgba(251, 194, 123, 0.16);
+  border-color: var(--accent-2);
+  color: var(--text);
+}
+
+.flatpickr-day.inRange,
+.flatpickr-day.prevMonthDay.inRange,
+.flatpickr-day.nextMonthDay.inRange,
+.flatpickr-day.today.inRange {
+  background: rgba(25, 75, 253, 0.22);
+  border-color: transparent;
+  box-shadow: -5px 0 0 rgba(25, 75, 253, 0.22), 5px 0 0 rgba(25, 75, 253, 0.22);
+  border-radius: 0;
+  color: var(--text);
+}
+
+.flatpickr-day.selected,
+.flatpickr-day.startRange,
+.flatpickr-day.endRange,
+.flatpickr-day.selected:hover,
+.flatpickr-day.startRange:hover,
+.flatpickr-day.endRange:hover,
+.flatpickr-day.selected:focus,
+.flatpickr-day.startRange:focus,
+.flatpickr-day.endRange:focus {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.flatpickr-day.selected.startRange,
+.flatpickr-day.startRange.startRange {
+  border-radius: 8px 0 0 8px;
+}
+
+.flatpickr-day.selected.endRange,
+.flatpickr-day.endRange.endRange {
+  border-radius: 0 8px 8px 0;
+}
+
+.flatpickr-day.selected.startRange.endRange,
+.flatpickr-day.startRange.endRange {
+  border-radius: 8px;
+}
+
+.flatpickr-day.selected.startRange + .endRange:not(:nth-child(7n + 1)),
+.flatpickr-day.startRange.startRange + .endRange:not(:nth-child(7n + 1)) {
+  box-shadow: -10px 0 0 var(--accent);
+}
+
+.flatpickr-day.flatpickr-disabled,
+.flatpickr-day.flatpickr-disabled:hover,
+.flatpickr-day.prevMonthDay,
+.flatpickr-day.nextMonthDay {
+  color: rgba(163, 163, 163, 0.34);
 }
 
 /* Top-left floating stack over the map: collapsible Place search pill/circle

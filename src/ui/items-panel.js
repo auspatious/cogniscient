@@ -7,6 +7,44 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+export const DATE_PRESETS = [
+  { id: '7d', label: 'Last week', days: 7 },
+  { id: '30d', label: 'Last month', days: 30 },
+  { id: '90d', label: 'Last 3 months', days: 90 },
+];
+
+export function datePresetRange(days, nowMs = Date.now()) {
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+  return {
+    dateFrom: iso(nowMs - days * 86400_000),
+    dateTo: iso(nowMs),
+  };
+}
+
+export function activeDatePresetId(dateFrom, dateTo, nowMs = Date.now()) {
+  for (const preset of DATE_PRESETS) {
+    const r = datePresetRange(preset.days, nowMs);
+    if (r.dateFrom === dateFrom && r.dateTo === dateTo) return preset.id;
+  }
+  return null;
+}
+
+/** Semantic tone for cloud cover % (lower is better). */
+export function cloudTone(pct) {
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return 'neutral';
+  if (pct <= 15) return 'ok';
+  if (pct <= 45) return 'warn';
+  return 'danger';
+}
+
+/** Semantic tone for box coverage % (higher is better). */
+export function coverageTone(pct) {
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return 'neutral';
+  if (pct >= 95) return 'ok';
+  if (pct >= 50) return 'warn';
+  return 'danger';
+}
+
 // Opens the item's canonical STAC JSON (its "self" link) in a new tab. Falls
 // back to a blob of the item as fetched, on the rare item with no self link.
 function openItemJSON(item) {
@@ -52,6 +90,16 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
   const utcToday = new Date().toISOString().slice(0, 10);
   const now = new Date();
   const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  let presetBtns = [];
+  function syncPresetPills() {
+    const activeId = activeDatePresetId(state.dateFrom, state.dateTo);
+    for (const btn of presetBtns) {
+      const active = btn.dataset.preset === activeId;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
   const datePicker = flatpickr(el.querySelector('#date-range'), {
     mode: 'range',
     dateFormat: 'Y-m-d',
@@ -59,11 +107,43 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
     maxDate: utcToday > localToday ? utcToday : localToday,
     disableMobile: true,
     appendTo: document.body,
+    onReady(_dates, _str, fp) {
+      const bar = document.createElement('div');
+      bar.className = 'fp-presets';
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', 'Quick date ranges');
+      bar.innerHTML = DATE_PRESETS.map(
+        (p) => `<button type="button" class="fp-preset-btn" data-preset="${p.id}" aria-pressed="false">${p.label}</button>`,
+      ).join('');
+      presetBtns = [...bar.querySelectorAll('.fp-preset-btn')];
+      bar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.fp-preset-btn');
+        if (!btn) return;
+        const preset = DATE_PRESETS.find((p) => p.id === btn.dataset.preset);
+        if (!preset) return;
+        const { dateFrom, dateTo } = datePresetRange(preset.days);
+        fp.setDate([dateFrom, dateTo], false);
+        fp.close();
+        if (dateFrom === state.dateFrom && dateTo === state.dateTo) {
+          syncPresetPills();
+          return;
+        }
+        set({ dateFrom, dateTo });
+        syncPresetPills();
+        onDateChange?.();
+      });
+      fp.calendarContainer.prepend(bar);
+      syncPresetPills();
+    },
+    onOpen() {
+      syncPresetPills();
+    },
     onChange: (dates) => {
       if (dates.length !== 2) return;
       const [from, to] = dates.map((d) => d.toISOString().slice(0, 10));
       if (from === state.dateFrom && to === state.dateTo) return;
       set({ dateFrom: from, dateTo: to });
+      syncPresetPills();
       onDateChange?.();
     },
   });
@@ -102,6 +182,7 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
     if (dateKey !== lastDateKey) {
       lastDateKey = dateKey;
       datePicker.setDate([state.dateFrom, state.dateTo], false);
+      syncPresetPills();
     }
 
     // Keep cloud slider synced if restored externally (never tug while focused).
@@ -133,17 +214,20 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
           const isSel = selected === g.day ? 'selected' : '';
           const day = escapeHtml(g.day);
           const cloudText = g.meanCloud == null ? '—' : `${g.meanCloud.toFixed(0)}% cloud`;
-          const cover = g.coverage == null ? '' : ` · ${g.coverage.toFixed(0)}% coverage`;
+          const cloudBadge = `<span class="metric-badge tone-${cloudTone(g.meanCloud)}">${cloudText}</span>`;
+          const coverBadge = g.coverage == null
+            ? ''
+            : `<span class="metric-badge tone-${coverageTone(g.coverage)}">${g.coverage.toFixed(0)}% coverage</span>`;
           const expanded = expandedDays.has(g.day);
           const itemRows = g.items
             .map((it, idx) => {
-              const itCloud = typeof it.properties?.['eo:cloud_cover'] === 'number'
-                ? `${it.properties['eo:cloud_cover'].toFixed(0)}%`
-                : '—';
+              const rawCloud = it.properties?.['eo:cloud_cover'];
+              const hasCloud = typeof rawCloud === 'number';
+              const itCloud = hasCloud ? `${rawCloud.toFixed(0)}%` : '—';
               const outside = g.intersectingIds && !g.intersectingIds.has(it.id);
               return `<li class="stac-item-row${outside ? ' outside-box' : ''}" data-idx="${idx}" title="${outside ? 'Outside the drawn box, not used in the mosaic. ' : ''}Hover to highlight, click to open the original STAC item">
                 <span>${escapeHtml(it.id)}</span>
-                <span class="hint">${itCloud} cloud</span>
+                <span class="metric-badge tone-${cloudTone(hasCloud ? rawCloud : null)}">${itCloud} cloud</span>
               </li>`;
             })
             .join('');
@@ -164,7 +248,10 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
 
           return `<li class="${isSel}" data-day="${day}">
             <div class="day-row">
-              <span class="day-main" data-select>${day}<br><span class="hint">${cloudText}${cover}</span></span>
+              <span class="day-main" data-select>
+                <span class="day-date">${day}</span>
+                <span class="day-metrics">${cloudBadge}${coverBadge}</span>
+              </span>
               ${redrawHtml}
               <button type="button" class="expand-btn" data-toggle aria-expanded="${expanded}" title="${expanded ? 'Hide' : 'Show'} individual scenes">${g.items.length} ${expanded ? '▾' : '▸'}</button>
               ${progressHtml}
