@@ -6,6 +6,7 @@
    Failures are non-fatal: the caller just omits the place name. */
 
 const cache = new Map();
+const inFlight = new Map();
 
 // Nominatim and Wikidata block anonymous non-browser clients, so the CLI has
 // to identify itself; browsers can't set User-Agent and don't need to.
@@ -208,55 +209,63 @@ export async function placeLabel([w, s, e, n], { timeoutMs = 4000 } = {}) {
   const zoom = zoomForExtent(extent);
   const key = `${w.toFixed(3)},${s.toFixed(3)},${e.toFixed(3)},${n.toFixed(3)}`;
   if (cache.has(key)) return cache.get(key);
+  if (inFlight.has(key)) return inFlight.get(key);
 
-  const deadline = Date.now() + timeoutMs;
-  let label = null;
-  try {
-    const url =
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
-      `&lat=${lat}&lon=${lon}&zoom=${zoom}&layer=address,poi,natural,manmade&extratags=1&accept-language=en`;
-    const res = await fetch(url, { headers: uaHeaders, signal: AbortSignal.timeout(timeoutMs) });
-    if (res.ok) {
-      const nom = classifyNominatim(await res.json(), extent);
-      let name = nom.landmark;
+  const pending = (async () => {
+    const deadline = Date.now() + timeoutMs;
+    let label = null;
+    try {
+      const url =
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
+        `&lat=${lat}&lon=${lon}&zoom=${zoom}&layer=address,poi,natural,manmade&extratags=1&accept-language=en`;
+      const res = await fetch(url, { headers: uaHeaders, signal: AbortSignal.timeout(timeoutMs) });
+      if (res.ok) {
+        const nom = classifyNominatim(await res.json(), extent);
+        let name = nom.landmark;
 
-      // When Nominatim didn't already land on a notable landmark, query
-      // Wikidata inside the drawn box:
-      //  - Small boxes (< 0.1 deg, ~10 km): catch landmarks slightly off-centre
-      //    or shadowed by an inner room/carpark/road (Opera House, Mt Wellington,
-      //    Harbour Bridge). Only override a known suburb/town if genuinely notable.
-      //  - Medium boxes (0.1–2 deg) with only a state/country: name the most
-      //    prominent island/park/feature inside open-water or wilderness boxes.
-      const remaining = deadline - Date.now();
-      if (!name && remaining > 250 && (extent < 0.1 || (!nom.local && extent < 2))) {
-        const wide = extent >= 0.1;
-        const a = nom.address;
-        const skipNames = wide
-          ? new Set()
-          : new Set(
-            [a.city, a.state, a.territory, a.country, a.county, a.municipality]
-              .filter(Boolean)
-              .map((v) => v.toLowerCase()),
-          );
-        try {
-          const hit = await landmarkIn([w, s, e, n], { skipNames, wide }, remaining);
-          if (hit) {
-            const beatsLocal = nom.local ? (hit.score >= 8 && hit.sitelinks >= 10) : hit.score >= 1;
-            if (beatsLocal) name = hit.name;
+        // When Nominatim didn't already land on a notable landmark, query
+        // Wikidata inside the drawn box:
+        //  - Small boxes (< 0.1 deg, ~10 km): catch landmarks slightly off-centre
+        //    or shadowed by an inner room/carpark/road (Opera House, Mt Wellington,
+        //    Harbour Bridge). Only override a known suburb/town if genuinely notable.
+        //  - Medium boxes (0.1–2 deg) with only a state/country: name the most
+        //    prominent island/park/feature inside open-water or wilderness boxes.
+        const remaining = deadline - Date.now();
+        if (!name && remaining > 250 && (extent < 0.1 || (!nom.local && extent < 2))) {
+          const wide = extent >= 0.1;
+          const a = nom.address;
+          const skipNames = wide
+            ? new Set()
+            : new Set(
+              [a.city, a.state, a.territory, a.country, a.county, a.municipality]
+                .filter(Boolean)
+                .map((v) => v.toLowerCase()),
+            );
+          try {
+            const hit = await landmarkIn([w, s, e, n], { skipNames, wide }, remaining);
+            if (hit) {
+              const beatsLocal = nom.local ? (hit.score >= 8 && hit.sitelinks >= 10) : hit.score >= 1;
+              if (beatsLocal) name = hit.name;
+            }
+          } catch {
+            /* Wikidata timeout / rate-limit: fall through silently to Nominatim */
           }
-        } catch {
-          /* Wikidata timeout / rate-limit: fall through silently to Nominatim */
         }
-      }
 
-      name ||= nom.local || nom.broad;
-      if (name) label = name.trim() || null;
+        name ||= nom.local || nom.broad;
+        if (name) label = name.trim() || null;
+      }
+    } catch {
+      /* offline, timeout, or blocked: fine, no place name */
     }
-  } catch {
-    /* offline, timeout, or blocked: fine, no place name */
-  }
-  if (label !== null || timeoutMs >= 4000) cache.set(key, label);
-  return label;
+    if (label !== null || timeoutMs >= 4000) cache.set(key, label);
+    return label;
+  })().finally(() => {
+    inFlight.delete(key);
+  });
+
+  inFlight.set(key, pending);
+  return pending;
 }
 
 /** Returns a slugified place name for the drawn export bbox [w, s, e, n], or null. */

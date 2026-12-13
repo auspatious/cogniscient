@@ -482,6 +482,29 @@ describe('toGeoTIFFBlob', () => {
     expect(raster[2][0]).toBe(50);
   });
 
+  it('matches exact Math.pow gamma curve within 1 LSB in renderRGBA (RGB and reversed colormap)', () => {
+    const n = 5;
+    const vals = new Float32Array([0, 250, 500, 750, 1000]);
+    const mask = new Uint8Array([1, 1, 1, 1, 1]);
+    const rgb = renderRGBA(
+      { r: vals, g: vals, b: vals, mask, width: n, height: 1 },
+      { vmin: 0, vmax: 1000, gamma: 0.65 },
+      'rgb',
+    );
+    for (let i = 0; i < n; i++) {
+      const expected = Math.round(Math.pow(vals[i] / 1000, 0.65) * 255);
+      expect(Math.abs(rgb.data[i * 4] - expected)).toBeLessThanOrEqual(1);
+    }
+
+    const rev = renderRGBA(
+      { r: vals, g: vals, b: vals, mask, width: n, height: 1 },
+      { vmin: 0, vmax: 1000, gamma: 1.8, colormap: 'grayscale', colormapReversed: true },
+      'single',
+    );
+    expect(rev.data[0]).toBe(255);
+    expect(rev.data[(n - 1) * 4]).toBe(0);
+  });
+
   it('rounds and clamps rgb/single values into uint16 range rather than truncating/wrapping', async () => {
     const arrays = {
       width: 2, height: 1,

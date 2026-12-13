@@ -745,6 +745,8 @@ button:disabled {
 /* Pulsing spinner over the drawn box on the map */
 #map-spinner {
   position: absolute;
+  top: 0;
+  left: 0;
   pointer-events: none;
   border: 3px solid rgba(25, 75, 253, 0.4);
   border-top-color: var(--accent);
