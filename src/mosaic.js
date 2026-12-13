@@ -5,6 +5,31 @@ import { featureCollection } from '@turf/helpers';
 import { intersect } from '@turf/intersect';
 import { union } from '@turf/union';
 
+// Cache clipped item intersections per STAC item object + drawn bbox key so
+// dragging the cloud-cover slider doesn't re-run `@turf/intersect` on every tick.
+// WeakMap ensures old STAC items are garbage-collected when replaced.
+const clipCache = new WeakMap();
+const MAX_BBOX_ENTRIES_PER_ITEM = 8;
+
+function clippedIntersection(item, drawnPoly, bboxKey) {
+  let perBbox = clipCache.get(item);
+  if (perBbox && perBbox.has(bboxKey)) return perBbox.get(bboxKey);
+  let clip = null;
+  try {
+    clip = intersect(featureCollection([drawnPoly, item])) ?? null;
+  } catch {
+    // Skip items with geometry that turf can't process.
+  }
+  if (!perBbox) {
+    perBbox = new Map();
+    clipCache.set(item, perBbox);
+  } else if (perBbox.size >= MAX_BBOX_ENTRIES_PER_ITEM) {
+    perBbox.delete(perBbox.keys().next().value);
+  }
+  perBbox.set(bboxKey, clip);
+  return clip;
+}
+
 /**
  * Group STAC items by solar day and sort each day's items by cloud cover
  * ascending. A day is only included if it has at least one item
@@ -24,6 +49,7 @@ import { union } from '@turf/union';
 export function groupByDay(items, drawnBbox) {
   const drawnPoly = drawnBbox ? bboxPolygon(drawnBbox) : null;
   const drawnArea = drawnPoly ? area(drawnPoly) : 0;
+  const bboxKey = drawnBbox ? drawnBbox.join(',') : '';
   const groups = new Map();
 
   for (const item of items) {
@@ -66,7 +92,7 @@ export function groupByDay(items, drawnBbox) {
       const sortedItems = [...g.items].sort(
         (a, b) => (a.properties?.['eo:cloud_cover'] ?? 100) - (b.properties?.['eo:cloud_cover'] ?? 100),
       );
-      const coverage = coveragePct(renderItems, drawnPoly, drawnArea);
+      const coverage = coveragePct(renderItems, drawnPoly, drawnArea, bboxKey);
       return { day: g.day, items: sortedItems, renderItems, intersectingIds, meanCloud, coverage };
     })
     .filter((g) => !drawnPoly || g.renderItems.length > 0);
@@ -78,13 +104,13 @@ export function groupByDay(items, drawnBbox) {
 /**
  * % of the drawn box covered by the union of the items' footprints.
  */
-function coveragePct(items, drawnPoly, drawnArea) {
+function coveragePct(items, drawnPoly, drawnArea, bboxKey) {
   if (!drawnPoly || !drawnArea) return null;
   let covered = null;
   for (const item of items) {
+    const clip = clippedIntersection(item, drawnPoly, bboxKey);
+    if (!clip) continue;
     try {
-      const clip = intersect(featureCollection([drawnPoly, item]));
-      if (!clip) continue;
       covered = covered ? union(featureCollection([covered, clip])) : clip;
     } catch {
       // Skip items with geometry that turf can't process.

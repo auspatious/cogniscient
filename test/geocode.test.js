@@ -251,6 +251,25 @@ describe('placeName', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain('zoom=10');
   });
+
+  it('deduplicates concurrent in-flight placeLabel + placeName requests for the same bbox', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        name: 'Adelaide',
+        category: 'place',
+        type: 'city',
+        addresstype: 'city',
+        address: { city: 'Adelaide', state: 'South Australia' },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const bbox = [138.45, -35.05, 138.75, -34.75];
+    const [label, slug] = await Promise.all([placeLabel(bbox), placeName(bbox)]);
+    expect(label).toBe('Adelaide');
+    expect(slug).toBe('adelaide');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('searchPlaces', () => {

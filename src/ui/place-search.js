@@ -1,9 +1,6 @@
 import { searchPlaces } from '../geocode.js';
 import { jumpToWithVfx } from '../map.js';
-
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { escapeHtml } from './html.js';
 
 const SEARCH_ICON = `
   <svg class="map-search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -488,8 +488,8 @@ behaviour should update this file in the same commit. No drift!
     normal browser loads add 0 ms. `/og.jpg` renders a ~600 px JPEG of the
     exact shared area, day, bands/index, colormap, and stretch using the same
     pure-JS pipeline (`worker/og.js`, `usePool: false`) and caches it at the
-    Cloudflare edge (`caches.default`). Static assets under `/assets/*`
-    bypass the Worker via `run_worker_first: ["/", "/og.jpg", "/api/magic-search"]`.
+    Cloudflare edge (`caches.default`). All requests pass through the Worker
+    first (`run_worker_first: true`) so plain HTTP requests redirect to HTTPS.
   - **Magic Search endpoint (`/api/magic-search`)**: calls Cloudflare
     Workers AI `@cf/cloudflare/clairic` via the Worker `AI` binding (no
     external API keys), locked strictly to same-origin requests from

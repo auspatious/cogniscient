@@ -2,10 +2,7 @@ import flatpickr from 'flatpickr';
 import 'flatpickr/dist/themes/dark.css';
 import { state, set, subscribe } from '../state.js';
 import { setHoverItem } from '../footprint-layer.js';
-
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+import { escapeHtml } from './html.js';
 
 export const DATE_PRESETS = [
   { id: '7d', label: 'Last week', days: 7 },

@@ -2,10 +2,17 @@ import { fromUrl, Pool } from 'geotiff';
 import { bboxPolygon } from '@turf/bbox-polygon';
 import { booleanIntersects } from '@turf/boolean-intersects';
 import { colormapLUT } from './colormap.js';
-import { encodeImage, MIME } from './encode.js';
 import { writeCOG } from './cog-writer.js';
-import { sclPriority } from './cloud-fields.js';
 import { parseUtmEpsg, utmProj, utmRowConstants, projectPoint, unprojectPoint } from './utm.js';
+
+// Priority when merging overlapping Sentinel-2 scenes into one SCL grid
+// (kept inline so `cloud-fields.js` stays lazy-loaded when 3D clouds are off).
+function sclPriority(code) {
+  if (code === 9) return 4;  // high-prob cloud
+  if (code === 8) return 3;  // medium-prob cloud
+  if (code === 10) return 2; // thin cirrus
+  return code > 0 ? 1 : 0;
+}
 
 export { utmProj, projectPoint, unprojectPoint };
 
@@ -284,73 +291,186 @@ export function warpItemInto(arrays, grids, bbox4326, modeOrToPixel) {
     const p0 = g0.pixels;
 
     const allSame = grids.every((gr) => sameGeometry(gr, g0));
+    const sharedMono = r === g && r === b;
     const p1 = grids[1]?.pixels;
     const p2 = grids[2]?.pixels;
     const g1 = grids[1];
     const g2 = grids[2];
+    const ox1 = g1?.originX ?? 0;
+    const oy1 = g1?.originY ?? 0;
+    const invRx1 = g1 ? 1 / g1.resX : 0;
+    const invRy1 = g1 ? 1 / g1.resY : 0;
+    const ox2 = g2?.originX ?? 0;
+    const oy2 = g2?.originY ?? 0;
+    const invRx2 = g2 ? 1 / g2.resX : 0;
+    const invRy2 = g2 ? 1 / g2.resY : 0;
 
+    if (mode === 'single') {
+      for (let j = j0; j < j1; j++) {
+        const lat = n4326 - (j + 0.5) * stepLat;
+        const { cosLat, k0N, k0Nt, yBase, cx3, cx5, cy4, cy6 } = utmRowConstants(lat, n0);
+        const aStep = stepLon * DEG2RAD * cosLat;
+        let a = (lonStart - lon0) * DEG2RAD * cosLat;
+        const outRowBase = j * outWidth;
+
+        for (let i = i0; i < i1; i++, a += aStep) {
+          const a2 = a * a;
+          const x = 500000 + k0N * a * (1 + a2 * (cx3 + a2 * cx5));
+          const y = yBase + k0Nt * a2 * (0.5 + a2 * (cy4 + a2 * cy6));
+
+          const fx = (x - ox0) * invRx0;
+          const fy = (y - oy0) * invRy0;
+          if (fx < 0 || fy < 0 || fx > maxFx0 || fy > maxFy0) continue;
+
+          const ix0 = fx < clampX0 ? (fx | 0) : clampX0;
+          const iy0 = fy < clampY0 ? (fy | 0) : clampY0;
+          const ix1 = ix0 + 1 < w0 ? ix0 + 1 : ix0;
+          const iy1 = iy0 + 1 < h0 ? iy0 + 1 : iy0;
+          const tx = fx - ix0;
+          const ty = fy - iy0;
+          const itx = 1 - tx;
+          const ity = 1 - ty;
+          const row0 = iy0 * w0;
+          const row1 = iy1 * w0;
+          const v0 =
+            p0[row0 + ix0] * itx * ity +
+            p0[row0 + ix1] * tx * ity +
+            p0[row1 + ix0] * itx * ty +
+            p0[row1 + ix1] * tx * ty;
+          if (v0 === 0) continue;
+          const outIdx = outRowBase + i;
+          if (mask[outIdx] && r[outIdx] >= v0) continue;
+          r[outIdx] = v0;
+          if (!sharedMono) { g[outIdx] = v0; b[outIdx] = v0; }
+          mask[outIdx] = 1;
+        }
+      }
+      return;
+    }
+
+    if (mode === 'index') {
+      for (let j = j0; j < j1; j++) {
+        const lat = n4326 - (j + 0.5) * stepLat;
+        const { cosLat, k0N, k0Nt, yBase, cx3, cx5, cy4, cy6 } = utmRowConstants(lat, n0);
+        const aStep = stepLon * DEG2RAD * cosLat;
+        let a = (lonStart - lon0) * DEG2RAD * cosLat;
+        const outRowBase = j * outWidth;
+
+        for (let i = i0; i < i1; i++, a += aStep) {
+          const a2 = a * a;
+          const x = 500000 + k0N * a * (1 + a2 * (cx3 + a2 * cx5));
+          const y = yBase + k0Nt * a2 * (0.5 + a2 * (cy4 + a2 * cy6));
+
+          const fx = (x - ox0) * invRx0;
+          const fy = (y - oy0) * invRy0;
+          if (fx < 0 || fy < 0 || fx > maxFx0 || fy > maxFy0) continue;
+
+          const ix0 = fx < clampX0 ? (fx | 0) : clampX0;
+          const iy0 = fy < clampY0 ? (fy | 0) : clampY0;
+          const ix1 = ix0 + 1 < w0 ? ix0 + 1 : ix0;
+          const iy1 = iy0 + 1 < h0 ? iy0 + 1 : iy0;
+          const tx = fx - ix0;
+          const ty = fy - iy0;
+          const w00 = (1 - tx) * (1 - ty);
+          const w10 = tx * (1 - ty);
+          const w01 = (1 - tx) * ty;
+          const w11 = tx * ty;
+          const i00 = iy0 * w0 + ix0;
+          const i10 = iy0 * w0 + ix1;
+          const i01 = iy1 * w0 + ix0;
+          const i11 = iy1 * w0 + ix1;
+
+          const v0 = p0[i00] * w00 + p0[i10] * w10 + p0[i01] * w01 + p0[i11] * w11;
+          if (v0 === 0) continue;
+          const v1 = allSame
+            ? p1[i00] * w00 + p1[i10] * w10 + p1[i01] * w01 + p1[i11] * w11
+            : bilinearSample(g1, (x - ox1) * invRx1, (y - oy1) * invRy1);
+          if (v1 === null || v1 === 0) continue;
+          const denom = v0 + v1;
+          const v = denom === 0 ? 0 : (v0 - v1) / denom;
+          const outIdx = outRowBase + i;
+          if (mask[outIdx] && r[outIdx] >= v) continue;
+          r[outIdx] = v;
+          if (!sharedMono) { g[outIdx] = v; b[outIdx] = v; }
+          mask[outIdx] = 1;
+        }
+      }
+      return;
+    }
+
+    // 'rgb'
     for (let j = j0; j < j1; j++) {
       const lat = n4326 - (j + 0.5) * stepLat;
-      const rc = utmRowConstants(lat, n0);
-      const { cosLat, k0N, k0Nt, yBase, cx3, cx5, cy4, cy6 } = rc;
+      const { cosLat, k0N, k0Nt, yBase, cx3, cx5, cy4, cy6 } = utmRowConstants(lat, n0);
       const aStep = stepLon * DEG2RAD * cosLat;
       let a = (lonStart - lon0) * DEG2RAD * cosLat;
       const outRowBase = j * outWidth;
 
-      for (let i = i0; i < i1; i++, a += aStep) {
-        const a2 = a * a;
-        const x = 500000 + k0N * a * (1 + a2 * (cx3 + a2 * cx5));
-        const y = yBase + k0Nt * a2 * (0.5 + a2 * (cy4 + a2 * cy6));
+      if (allSame) {
+        for (let i = i0; i < i1; i++, a += aStep) {
+          const a2 = a * a;
+          const x = 500000 + k0N * a * (1 + a2 * (cx3 + a2 * cx5));
+          const y = yBase + k0Nt * a2 * (0.5 + a2 * (cy4 + a2 * cy6));
 
-        const fx = (x - ox0) * invRx0;
-        const fy = (y - oy0) * invRy0;
-        if (fx < 0 || fy < 0 || fx > maxFx0 || fy > maxFy0) continue;
+          const fx = (x - ox0) * invRx0;
+          const fy = (y - oy0) * invRy0;
+          if (fx < 0 || fy < 0 || fx > maxFx0 || fy > maxFy0) continue;
 
-        const ix0 = fx < clampX0 ? (fx | 0) : clampX0;
-        const iy0 = fy < clampY0 ? (fy | 0) : clampY0;
-        const ix1 = ix0 + 1 < w0 ? ix0 + 1 : ix0;
-        const iy1 = iy0 + 1 < h0 ? iy0 + 1 : iy0;
-        const tx = fx - ix0;
-        const ty = fy - iy0;
-        const w00 = (1 - tx) * (1 - ty);
-        const w10 = tx * (1 - ty);
-        const w01 = (1 - tx) * ty;
-        const w11 = tx * ty;
-        const i00 = iy0 * w0 + ix0;
-        const i10 = iy0 * w0 + ix1;
-        const i01 = iy1 * w0 + ix0;
-        const i11 = iy1 * w0 + ix1;
+          const ix0 = fx < clampX0 ? (fx | 0) : clampX0;
+          const iy0 = fy < clampY0 ? (fy | 0) : clampY0;
+          const ix1 = ix0 + 1 < w0 ? ix0 + 1 : ix0;
+          const iy1 = iy0 + 1 < h0 ? iy0 + 1 : iy0;
+          const tx = fx - ix0;
+          const ty = fy - iy0;
+          const w00 = (1 - tx) * (1 - ty);
+          const w10 = tx * (1 - ty);
+          const w01 = (1 - tx) * ty;
+          const w11 = tx * ty;
+          const i00 = iy0 * w0 + ix0;
+          const i10 = iy0 * w0 + ix1;
+          const i01 = iy1 * w0 + ix0;
+          const i11 = iy1 * w0 + ix1;
 
-        const v0 = p0[i00] * w00 + p0[i10] * w10 + p0[i01] * w01 + p0[i11] * w11;
-        const outIdx = outRowBase + i;
-
-        if (mode === 'single') {
-          if (v0 === 0) continue;
-          if (mask[outIdx] && r[outIdx] >= v0) continue;
-          r[outIdx] = v0; g[outIdx] = v0; b[outIdx] = v0; mask[outIdx] = 1;
-        } else if (mode === 'index') {
-          if (v0 === 0) continue;
-          const v1 = allSame
-            ? p1[i00] * w00 + p1[i10] * w10 + p1[i01] * w01 + p1[i11] * w11
-            : bilinearSample(g1, (x - g1.originX) / g1.resX, (y - g1.originY) / g1.resY);
-          if (v1 === null || v1 === 0) continue;
-          const denom = v0 + v1;
-          const v = denom === 0 ? 0 : (v0 - v1) / denom;
-          if (mask[outIdx] && r[outIdx] >= v) continue;
-          r[outIdx] = v; g[outIdx] = v; b[outIdx] = v; mask[outIdx] = 1;
-        } else {
-          // 'rgb'
-          let v1, v2;
-          if (allSame) {
-            v1 = p1[i00] * w00 + p1[i10] * w10 + p1[i01] * w01 + p1[i11] * w11;
-            v2 = p2[i00] * w00 + p2[i10] * w10 + p2[i01] * w01 + p2[i11] * w11;
-          } else {
-            v1 = bilinearSample(g1, (x - g1.originX) / g1.resX, (y - g1.originY) / g1.resY);
-            if (v1 === null) continue;
-            v2 = bilinearSample(g2, (x - g2.originX) / g2.resX, (y - g2.originY) / g2.resY);
-            if (v2 === null) continue;
-          }
+          const v0 = p0[i00] * w00 + p0[i10] * w10 + p0[i01] * w01 + p0[i11] * w11;
+          const v1 = p1[i00] * w00 + p1[i10] * w10 + p1[i01] * w01 + p1[i11] * w11;
+          const v2 = p2[i00] * w00 + p2[i10] * w10 + p2[i01] * w01 + p2[i11] * w11;
           if (v0 === 0 && v1 === 0 && v2 === 0) continue;
+          const outIdx = outRowBase + i;
+          if (mask[outIdx] && r[outIdx] + g[outIdx] + b[outIdx] >= v0 + v1 + v2) continue;
+          r[outIdx] = v0; g[outIdx] = v1; b[outIdx] = v2; mask[outIdx] = 1;
+        }
+      } else {
+        for (let i = i0; i < i1; i++, a += aStep) {
+          const a2 = a * a;
+          const x = 500000 + k0N * a * (1 + a2 * (cx3 + a2 * cx5));
+          const y = yBase + k0Nt * a2 * (0.5 + a2 * (cy4 + a2 * cy6));
+
+          const fx = (x - ox0) * invRx0;
+          const fy = (y - oy0) * invRy0;
+          if (fx < 0 || fy < 0 || fx > maxFx0 || fy > maxFy0) continue;
+
+          const ix0 = fx < clampX0 ? (fx | 0) : clampX0;
+          const iy0 = fy < clampY0 ? (fy | 0) : clampY0;
+          const ix1 = ix0 + 1 < w0 ? ix0 + 1 : ix0;
+          const iy1 = iy0 + 1 < h0 ? iy0 + 1 : iy0;
+          const tx = fx - ix0;
+          const ty = fy - iy0;
+          const w00 = (1 - tx) * (1 - ty);
+          const w10 = tx * (1 - ty);
+          const w01 = (1 - tx) * ty;
+          const w11 = tx * ty;
+          const i00 = iy0 * w0 + ix0;
+          const i10 = iy0 * w0 + ix1;
+          const i01 = iy1 * w0 + ix0;
+          const i11 = iy1 * w0 + ix1;
+
+          const v0 = p0[i00] * w00 + p0[i10] * w10 + p0[i01] * w01 + p0[i11] * w11;
+          const v1 = bilinearSample(g1, (x - ox1) * invRx1, (y - oy1) * invRy1);
+          if (v1 === null) continue;
+          const v2 = bilinearSample(g2, (x - ox2) * invRx2, (y - oy2) * invRy2);
+          if (v2 === null) continue;
+          if (v0 === 0 && v1 === 0 && v2 === 0) continue;
+          const outIdx = outRowBase + i;
           if (mask[outIdx] && r[outIdx] + g[outIdx] + b[outIdx] >= v0 + v1 + v2) continue;
           r[outIdx] = v0; g[outIdx] = v1; b[outIdx] = v2; mask[outIdx] = 1;
         }
@@ -493,12 +613,17 @@ async function warpItem(arrays, item, mode, bands, drawnBbox, epsg, signal, useP
  * that were streamed — callers can use them for both preview and download.
  */
 export async function streamComposite({ items, drawnBbox, mode = 'rgb', bands = { r: 'red', g: 'green', b: 'blue' }, width, height, onPartial, onLog, signal, usePool = true, includeScl = false }) {
+  const n = width * height;
+  const r = new Float32Array(n);
+  // Single-band and index modes only produce one value per pixel, so aliasing
+  // g and b to r cuts mosaic buffer RAM by ~60% while keeping the same shape.
+  const isMono = mode !== 'rgb';
   const arrays = {
-    r: new Float32Array(width * height),
-    g: new Float32Array(width * height),
-    b: new Float32Array(width * height),
-    mask: new Uint8Array(width * height),
-    ...(includeScl ? { scl: new Uint8Array(width * height) } : {}),
+    r,
+    g: isMono ? r : new Float32Array(n),
+    b: isMono ? r : new Float32Array(n),
+    mask: new Uint8Array(n),
+    ...(includeScl ? { scl: new Uint8Array(n) } : {}),
     width,
     height,
   };
@@ -558,6 +683,17 @@ function makeImageData(data, width, height) {
   return typeof ImageData !== 'undefined' ? new ImageData(data, width, height) : { data, width, height };
 }
 
+const GAMMA_LUT_MAX = 4095;
+function buildGammaLut(gamma, reverse = false) {
+  const lut = new Uint8Array(GAMMA_LUT_MAX + 1);
+  for (let i = 0; i <= GAMMA_LUT_MAX; i++) {
+    let g = Math.pow(i / GAMMA_LUT_MAX, gamma);
+    if (reverse) g = 1 - g;
+    lut[i] = Math.round(g * 255);
+  }
+  return lut;
+}
+
 /**
  * Stretches cached raw mosaic arrays to RGBA ImageData for PNG/JPG export and
  * CLI output. (The live map preview renders the same math directly on the GPU
@@ -572,19 +708,25 @@ export function renderRGBA({ r, g, b, mask, width, height }, viz, mode = 'rgb') 
 
   if (mode !== 'rgb') {
     const lut = colormapLUT(colormap);
+    const gammaLut = hasGamma ? buildGammaLut(gamma, Boolean(colormapReversed)) : null;
     for (let i = 0; i < n; i++) {
       if (!mask[i]) continue;
       let t = (r[i] - vmin) * invRng;
-      t = t <= 0 ? 0 : t >= 1 ? 1 : (hasGamma ? Math.pow(t, gamma) : t);
-      if (colormapReversed) t = 1 - t;
+      let v;
+      if (gammaLut) {
+        v = t <= 0 ? gammaLut[0] : t >= 1 ? gammaLut[GAMMA_LUT_MAX] : gammaLut[(t * GAMMA_LUT_MAX + 0.5) | 0];
+      } else {
+        t = t <= 0 ? 0 : t >= 1 ? 1 : t;
+        if (colormapReversed) t = 1 - t;
+        v = Math.round(t * 255);
+      }
       const o = i * 4;
       if (lut) {
-        const li = Math.round(t * 255) * 3;
+        const li = v * 3;
         rgba[o] = lut[li];
         rgba[o + 1] = lut[li + 1];
         rgba[o + 2] = lut[li + 2];
       } else {
-        const v = Math.round(t * 255);
         rgba[o] = v; rgba[o + 1] = v; rgba[o + 2] = v;
       }
       rgba[o + 3] = 255;
@@ -592,19 +734,31 @@ export function renderRGBA({ r, g, b, mask, width, height }, viz, mode = 'rgb') 
     return makeImageData(rgba, width, height);
   }
 
-  for (let i = 0; i < n; i++) {
-    if (!mask[i]) continue;
-    const o = i * 4;
-    let tr = (r[i] - vmin) * invRng;
-    let tg = (g[i] - vmin) * invRng;
-    let tb = (b[i] - vmin) * invRng;
-    tr = tr <= 0 ? 0 : tr >= 1 ? 1 : (hasGamma ? Math.pow(tr, gamma) : tr);
-    tg = tg <= 0 ? 0 : tg >= 1 ? 1 : (hasGamma ? Math.pow(tg, gamma) : tg);
-    tb = tb <= 0 ? 0 : tb >= 1 ? 1 : (hasGamma ? Math.pow(tb, gamma) : tb);
-    rgba[o] = Math.round(tr * 255);
-    rgba[o + 1] = Math.round(tg * 255);
-    rgba[o + 2] = Math.round(tb * 255);
-    rgba[o + 3] = 255;
+  const gammaLut = hasGamma ? buildGammaLut(gamma) : null;
+  if (gammaLut) {
+    for (let i = 0; i < n; i++) {
+      if (!mask[i]) continue;
+      const o = i * 4;
+      const tr = (r[i] - vmin) * invRng;
+      const tg = (g[i] - vmin) * invRng;
+      const tb = (b[i] - vmin) * invRng;
+      rgba[o] = tr <= 0 ? 0 : tr >= 1 ? 255 : gammaLut[(tr * GAMMA_LUT_MAX + 0.5) | 0];
+      rgba[o + 1] = tg <= 0 ? 0 : tg >= 1 ? 255 : gammaLut[(tg * GAMMA_LUT_MAX + 0.5) | 0];
+      rgba[o + 2] = tb <= 0 ? 0 : tb >= 1 ? 255 : gammaLut[(tb * GAMMA_LUT_MAX + 0.5) | 0];
+      rgba[o + 3] = 255;
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      if (!mask[i]) continue;
+      const o = i * 4;
+      let tr = (r[i] - vmin) * invRng;
+      let tg = (g[i] - vmin) * invRng;
+      let tb = (b[i] - vmin) * invRng;
+      rgba[o] = tr <= 0 ? 0 : tr >= 1 ? 255 : Math.round(tr * 255);
+      rgba[o + 1] = tg <= 0 ? 0 : tg >= 1 ? 255 : Math.round(tg * 255);
+      rgba[o + 2] = tb <= 0 ? 0 : tb >= 1 ? 255 : Math.round(tb * 255);
+      rgba[o + 3] = 255;
+    }
   }
   return makeImageData(rgba, width, height);
 }
@@ -669,11 +823,8 @@ export function bboxForCrop(bbox, width, height, bounds) {
 /* ── Encode ───────────────────────────────────────────────────────────── */
 
 export async function toBlob(img, format = 'png', quality = 0.92) {
+  const { encodeImage, MIME } = await import('./encode.js');
   return new Blob([encodeImage(img, format, Math.round(quality * 100))], { type: MIME[format] ?? MIME.png });
-}
-
-export async function toBlobURL(img, format = 'png') {
-  return URL.createObjectURL(await toBlob(img, format));
 }
 
 function prepareGeoTIFFInput(arrays, drawnBbox, mode = 'rgb') {
