@@ -4,6 +4,11 @@ import { state, set, subscribe } from '../state.js';
 import { setHoverItem } from '../footprint-layer.js';
 import { escapeHtml } from './html.js';
 
+/** Formats a local-time Date (e.g. from flatpickr) as YYYY-MM-DD without UTC drift. */
+export function formatLocalDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export const DATE_PRESETS = [
   { id: '7d', label: 'Last week', days: 7 },
   { id: '30d', label: 'Last month', days: 30 },
@@ -85,8 +90,7 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
   // Allow UTC today when ahead of local time so eastern-hemisphere "today"
   // passes aren't clamped when synced from Magic Search.
   const utcToday = new Date().toISOString().slice(0, 10);
-  const now = new Date();
-  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const localToday = formatLocalDate(new Date());
   let presetBtns = [];
   function syncPresetPills() {
     const activeId = activeDatePresetId(state.dateFrom, state.dateTo);
@@ -95,6 +99,20 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
+  }
+
+  let lastDateKey = `${state.dateFrom}|${state.dateTo}`;
+  function commitDateRange(from, to) {
+    if (from > to) [from, to] = [to, from];
+    lastDateKey = `${from}|${to}`;
+    if (from === state.dateFrom && to === state.dateTo) {
+      syncPresetPills();
+      return false;
+    }
+    set({ dateFrom: from, dateTo: to });
+    syncPresetPills();
+    onDateChange?.();
+    return true;
   }
 
   const datePicker = flatpickr(el.querySelector('#date-range'), {
@@ -121,13 +139,7 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
         const { dateFrom, dateTo } = datePresetRange(preset.days);
         fp.setDate([dateFrom, dateTo], false);
         fp.close();
-        if (dateFrom === state.dateFrom && dateTo === state.dateTo) {
-          syncPresetPills();
-          return;
-        }
-        set({ dateFrom, dateTo });
-        syncPresetPills();
-        onDateChange?.();
+        commitDateRange(dateFrom, dateTo);
       });
       fp.calendarContainer.prepend(bar);
       syncPresetPills();
@@ -137,11 +149,17 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
     },
     onChange: (dates) => {
       if (dates.length !== 2) return;
-      const [from, to] = dates.map((d) => d.toISOString().slice(0, 10));
-      if (from === state.dateFrom && to === state.dateTo) return;
-      set({ dateFrom: from, dateTo: to });
-      syncPresetPills();
-      onDateChange?.();
+      const [from, to] = dates.map(formatLocalDate);
+      commitDateRange(from, to);
+    },
+    onClose: (dates, _dateStr, fp) => {
+      if (dates.length === 1) {
+        const day = formatLocalDate(dates[0]);
+        fp.setDate([day, day], false);
+        commitDateRange(day, day);
+      } else if (dates.length === 0) {
+        fp.setDate([state.dateFrom, state.dateTo], false);
+      }
     },
   });
 
@@ -163,7 +181,6 @@ export function renderItemsPanel(el, { onDateChange, onCloudChange, onSelect, on
   const expandedDays = new Set();
   let lastGroups = null;
   let lastPaintKey = null;
-  let lastDateKey = `${state.dateFrom}|${state.dateTo}`;
 
   function paint() {
     const bbox = state.drawnBbox;

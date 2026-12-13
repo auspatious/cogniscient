@@ -261,7 +261,7 @@ renderAreaPanel(document.getElementById('panel-where'), {
   onClear: () => { draw.clear(); log.info('Cleared box.'); },
 });
 renderItemsPanel(document.getElementById('panel-when'), {
-  onDateChange: () => runSearch(false),
+  onDateChange: () => runSearch(false, { force: true }),
   onCloudChange: applyCloudFilter,
   onSelect: selectDay,
   onRedraw: startFetch,
@@ -274,6 +274,7 @@ renderSharePanel(document.getElementById('panel-share'), { onDownload: download,
 // 'style.load' fires on every style load (including basemap switches), where
 // MapLibre wipes custom sources/layers — re-add terrain, footprints, box, and preview.
 map.on('style.load', () => {
+  mapReady = true;
   applyTerrain(map, mapControls.isTerrainEnabled());
   addFootprintLayers(map);
   setFootprintsVisible(map, mapControls.isFootprintsVisible());
@@ -312,14 +313,16 @@ let searchTimer = null;
 let magicSearchActive = false;
 let magicSearchAbort = null;
 let skipMoveSearchUntil = 0;
-async function runSearch(debounce = false) {
+async function runSearch(debounce = false, { force = false } = {}) {
   if (magicSearchActive) return;
   if (debounce) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => runSearch(false), 250);
     return;
   }
-  if (!mapReady || magicSearchActive) return;
+  clearTimeout(searchTimer);
+  searchTimer = null;
+  if ((!mapReady && !force) || magicSearchActive) return;
   if (map.getZoom() < state.minSearchZoom) {
     setFootprints(map, []);
     set({ allItems: [], items: [], itemsByDay: [] });
