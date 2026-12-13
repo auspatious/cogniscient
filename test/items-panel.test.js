@@ -5,6 +5,7 @@ import {
   activeDatePresetId,
   cloudTone,
   coverageTone,
+  formatLocalDate,
 } from '../src/ui/items-panel.js';
 
 describe('date presets', () => {
@@ -46,5 +47,19 @@ describe('metric badge tones', () => {
     expect(coverageTone(49)).toBe('danger');
     expect(coverageTone(0)).toBe('danger');
     expect(coverageTone(null)).toBe('neutral');
+  });
+});
+
+describe('formatLocalDate', () => {
+  it('formats local-midnight Dates without UTC shift', () => {
+    expect(formatLocalDate(new Date(2026, 9, 1, 0, 0, 0))).toBe('2026-10-01');
+  });
+
+  it('zero-pads single-digit months and days', () => {
+    expect(formatLocalDate(new Date(2026, 0, 5, 0, 0, 0))).toBe('2026-01-05');
+  });
+
+  it('formats end-of-year late-evening Dates using local calendar date', () => {
+    expect(formatLocalDate(new Date(2026, 11, 31, 23, 59, 59))).toBe('2026-12-31');
   });
 });
