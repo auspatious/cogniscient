@@ -42,6 +42,19 @@ export function hasMagicDismissedCookie(cookieStr = typeof document !== 'undefin
     .some((part) => part.trim() === `${MAGIC_DISMISSED_COOKIE}=1`);
 }
 
+/**
+ * Returns true only on a fresh visit where the user has not dismissed Magic
+ * Search and the URL carries no recognized app parameters (such as `bbox`,
+ * `datetime`, date range, `preset`, visualization settings, `basemap`, etc.).
+ * Unrecognized query params (e.g. `utm_source`) are ignored by `parseParams()`
+ * and therefore still allow auto-open.
+ */
+export function shouldAutoOpenMagicSearch(urlState = {}, cookieStr) {
+  if (hasMagicDismissedCookie(cookieStr)) return false;
+  if (urlState && Object.keys(urlState).length > 0) return false;
+  return true;
+}
+
 export function setMagicDismissedCookie(dismissed = true) {
   if (typeof document === 'undefined') return;
   if (dismissed) {
@@ -246,6 +259,6 @@ export function createMagicSearch({ onSearch, onCancel }) {
     open,
     close,
     isOpen: () => openState,
-    shouldAutoOpen: () => !hasMagicDismissedCookie(),
+    shouldAutoOpen: (urlState) => shouldAutoOpenMagicSearch(urlState),
   };
 }

@@ -413,7 +413,7 @@ map.on('load', () => {
     draw.setBbox(urlState.bbox);
     onDrawnBbox({ bbox: urlState.bbox, fromRestore: true });
     if (urlState.selectedDatetime) set({ selectedDay: urlState.selectedDatetime });
-  } else if (!urlState.selectedDatetime && magicSearch.shouldAutoOpen()) {
+  } else if (magicSearch.shouldAutoOpen(urlState)) {
     magicSearch.open({ focus: !mobileSheet.isMobile() });
   }
   runSearch();

@@ -25,9 +25,11 @@ import {
   MAGIC_PLACEHOLDER,
   hasMagicDismissedCookie,
   setMagicDismissedCookie,
+  shouldAutoOpenMagicSearch,
   createMagicSearch,
   buildMagicFeedbackHref,
 } from '../src/ui/magic-search.js';
+import { parseParams } from '../src/url-state.js';
 import worker from '../worker/index.js';
 
 function makeReq(url, { method = 'POST', origin, secFetchSite, ip = '203.0.113.5', body } = {}) {
@@ -1138,6 +1140,31 @@ describe('hasMagicDismissedCookie', () => {
       globalThis.window = originalWindow;
       globalThis.requestAnimationFrame = originalRaf;
     }
+  });
+});
+
+describe('shouldAutoOpenMagicSearch', () => {
+  it('opens on a bare URL or one with only unrecognized tracking params when not dismissed', () => {
+    expect(shouldAutoOpenMagicSearch(parseParams(''), '')).toBe(true);
+    expect(shouldAutoOpenMagicSearch(parseParams('?utm_source=linkedin&ref=share'), '')).toBe(true);
+  });
+
+  it('does not open when the dismissed cookie is set', () => {
+    expect(shouldAutoOpenMagicSearch(parseParams(''), `${MAGIC_DISMISSED_COOKIE}=1`)).toBe(false);
+  });
+
+  it('does not open when URL carries image/view parameters', () => {
+    expect(
+      shouldAutoOpenMagicSearch(
+        parseParams('?bbox=141.73482_-12.7959_142.19796_-12.5367&datetime=2026-11-04&width=2577'),
+        '',
+      ),
+    ).toBe(false);
+    expect(shouldAutoOpenMagicSearch(parseParams('?bbox=141.7_-12.8_142.2_-12.5'), '')).toBe(false);
+    expect(shouldAutoOpenMagicSearch(parseParams('?datetime=2026-11-04'), '')).toBe(false);
+    expect(shouldAutoOpenMagicSearch(parseParams('?datetime=2026-10-01/2026-11-04'), '')).toBe(false);
+    expect(shouldAutoOpenMagicSearch(parseParams('?preset=ndvi&viz_mode=index'), '')).toBe(false);
+    expect(shouldAutoOpenMagicSearch(parseParams('?basemap=satellite'), '')).toBe(false);
   });
 });
 
