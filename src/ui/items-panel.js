@@ -1,5 +1,5 @@
 import flatpickr from 'flatpickr';
-import 'flatpickr/dist/themes/dark.css';
+import 'flatpickr/dist/flatpickr.min.css';
 import { state, set, subscribe } from '../state.js';
 import { setHoverItem } from '../footprint-layer.js';
 import { escapeHtml } from './html.js';

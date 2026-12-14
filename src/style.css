@@ -772,8 +772,9 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
-/* Native charcoal + ausblue Flatpickr theme (overrides flatpickr/dark.css) */
-.flatpickr-calendar {
+/* Native charcoal + ausblue Flatpickr theme (scoped under `body` so it always
+   beats flatpickr's own stylesheet regardless of Vite CSS bundle order). */
+body .flatpickr-calendar {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -782,8 +783,8 @@ button:disabled {
   overflow: hidden;
 }
 
-.flatpickr-calendar::before,
-.flatpickr-calendar::after {
+body .flatpickr-calendar::before,
+body .flatpickr-calendar::after {
   display: none;
 }
 
@@ -823,106 +824,123 @@ button:disabled {
   color: var(--text);
 }
 
-.flatpickr-months {
+body .flatpickr-calendar .flatpickr-months {
+  position: relative;
+  align-items: center;
   background: var(--panel);
   padding: 6px 4px 2px;
 }
 
-.flatpickr-months .flatpickr-month,
-.flatpickr-weekdays,
-span.flatpickr-weekday {
+body .flatpickr-calendar .flatpickr-months .flatpickr-month,
+body .flatpickr-calendar .flatpickr-weekdays,
+body .flatpickr-calendar span.flatpickr-weekday {
   background: var(--panel);
   color: var(--text);
 }
 
-.flatpickr-current-month {
+body .flatpickr-calendar .flatpickr-current-month {
   font-size: 14px;
   font-weight: 500;
   padding-top: 6px;
 }
 
-.flatpickr-current-month .flatpickr-monthDropdown-months {
+body .flatpickr-calendar .flatpickr-current-month .flatpickr-monthDropdown-months {
   background: var(--panel);
   color: var(--text);
   font-weight: 500;
   border-radius: 6px;
 }
 
-.flatpickr-current-month .flatpickr-monthDropdown-months:hover,
-.flatpickr-current-month .numInputWrapper:hover {
+body .flatpickr-calendar .flatpickr-current-month .flatpickr-monthDropdown-months:hover,
+body .flatpickr-calendar .flatpickr-current-month .numInputWrapper:hover {
   background: var(--panel-2);
 }
 
-.flatpickr-current-month .flatpickr-monthDropdown-months .flatpickr-monthDropdown-month {
+body .flatpickr-calendar .flatpickr-current-month .flatpickr-monthDropdown-months .flatpickr-monthDropdown-month {
   background: var(--panel);
   color: var(--text);
 }
 
-.flatpickr-current-month input.cur-year {
+body .flatpickr-calendar .flatpickr-current-month input.cur-year {
   color: var(--text);
   font-weight: 500;
 }
 
-.flatpickr-months .flatpickr-prev-month,
-.flatpickr-months .flatpickr-next-month {
+body .flatpickr-calendar .flatpickr-months .flatpickr-prev-month,
+body .flatpickr-calendar .flatpickr-months .flatpickr-next-month {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 30px;
+  width: 30px;
+  padding: 0;
   color: var(--muted);
   fill: var(--muted);
-  top: 6px;
   border-radius: 6px;
 }
 
-.flatpickr-months .flatpickr-prev-month:hover,
-.flatpickr-months .flatpickr-next-month:hover {
+body .flatpickr-calendar .flatpickr-months .flatpickr-prev-month {
+  left: 6px;
+}
+
+body .flatpickr-calendar .flatpickr-months .flatpickr-next-month {
+  right: 6px;
+}
+
+body .flatpickr-calendar .flatpickr-months .flatpickr-prev-month:hover,
+body .flatpickr-calendar .flatpickr-months .flatpickr-next-month:hover {
   color: var(--text);
   background: var(--panel-2);
 }
 
-.flatpickr-months .flatpickr-prev-month:hover svg,
-.flatpickr-months .flatpickr-next-month:hover svg {
+body .flatpickr-calendar .flatpickr-months .flatpickr-prev-month:hover svg,
+body .flatpickr-calendar .flatpickr-months .flatpickr-next-month:hover svg {
   fill: var(--text);
 }
 
-span.flatpickr-weekday {
+body .flatpickr-calendar span.flatpickr-weekday {
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
 }
 
-.flatpickr-days {
+body .flatpickr-calendar .flatpickr-days {
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   padding: 4px 0 6px;
 }
 
-.flatpickr-day {
+body .flatpickr-calendar .flatpickr-day {
   color: var(--text);
   border-radius: 8px;
   font-variant-numeric: tabular-nums;
 }
 
-.flatpickr-day:hover,
-.flatpickr-day:focus,
-.flatpickr-day.prevMonthDay:hover,
-.flatpickr-day.nextMonthDay:hover {
+body .flatpickr-calendar .flatpickr-day:hover,
+body .flatpickr-calendar .flatpickr-day:focus,
+body .flatpickr-calendar .flatpickr-day.prevMonthDay:hover,
+body .flatpickr-calendar .flatpickr-day.nextMonthDay:hover {
   background: var(--panel-2);
   border-color: var(--border);
   color: var(--text);
 }
 
-.flatpickr-day.today {
+body .flatpickr-calendar .flatpickr-day.today {
   border-color: var(--accent-2);
 }
 
-.flatpickr-day.today:hover,
-.flatpickr-day.today:focus {
+body .flatpickr-calendar .flatpickr-day.today:hover,
+body .flatpickr-calendar .flatpickr-day.today:focus {
   background: rgba(251, 194, 123, 0.16);
   border-color: var(--accent-2);
   color: var(--text);
 }
 
-.flatpickr-day.inRange,
-.flatpickr-day.prevMonthDay.inRange,
-.flatpickr-day.nextMonthDay.inRange,
-.flatpickr-day.today.inRange {
+body .flatpickr-calendar .flatpickr-day.inRange,
+body .flatpickr-calendar .flatpickr-day.prevMonthDay.inRange,
+body .flatpickr-calendar .flatpickr-day.nextMonthDay.inRange,
+body .flatpickr-calendar .flatpickr-day.today.inRange {
   background: rgba(25, 75, 253, 0.22);
   border-color: transparent;
   box-shadow: -5px 0 0 rgba(25, 75, 253, 0.22), 5px 0 0 rgba(25, 75, 253, 0.22);
@@ -930,44 +948,44 @@ span.flatpickr-weekday {
   color: var(--text);
 }
 
-.flatpickr-day.selected,
-.flatpickr-day.startRange,
-.flatpickr-day.endRange,
-.flatpickr-day.selected:hover,
-.flatpickr-day.startRange:hover,
-.flatpickr-day.endRange:hover,
-.flatpickr-day.selected:focus,
-.flatpickr-day.startRange:focus,
-.flatpickr-day.endRange:focus {
+body .flatpickr-calendar .flatpickr-day.selected,
+body .flatpickr-calendar .flatpickr-day.startRange,
+body .flatpickr-calendar .flatpickr-day.endRange,
+body .flatpickr-calendar .flatpickr-day.selected:hover,
+body .flatpickr-calendar .flatpickr-day.startRange:hover,
+body .flatpickr-calendar .flatpickr-day.endRange:hover,
+body .flatpickr-calendar .flatpickr-day.selected:focus,
+body .flatpickr-calendar .flatpickr-day.startRange:focus,
+body .flatpickr-calendar .flatpickr-day.endRange:focus {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
 }
 
-.flatpickr-day.selected.startRange,
-.flatpickr-day.startRange.startRange {
+body .flatpickr-calendar .flatpickr-day.selected.startRange,
+body .flatpickr-calendar .flatpickr-day.startRange.startRange {
   border-radius: 8px 0 0 8px;
 }
 
-.flatpickr-day.selected.endRange,
-.flatpickr-day.endRange.endRange {
+body .flatpickr-calendar .flatpickr-day.selected.endRange,
+body .flatpickr-calendar .flatpickr-day.endRange.endRange {
   border-radius: 0 8px 8px 0;
 }
 
-.flatpickr-day.selected.startRange.endRange,
-.flatpickr-day.startRange.endRange {
+body .flatpickr-calendar .flatpickr-day.selected.startRange.endRange,
+body .flatpickr-calendar .flatpickr-day.startRange.endRange {
   border-radius: 8px;
 }
 
-.flatpickr-day.selected.startRange + .endRange:not(:nth-child(7n + 1)),
-.flatpickr-day.startRange.startRange + .endRange:not(:nth-child(7n + 1)) {
+body .flatpickr-calendar .flatpickr-day.selected.startRange + .endRange:not(:nth-child(7n + 1)),
+body .flatpickr-calendar .flatpickr-day.startRange.startRange + .endRange:not(:nth-child(7n + 1)) {
   box-shadow: -10px 0 0 var(--accent);
 }
 
-.flatpickr-day.flatpickr-disabled,
-.flatpickr-day.flatpickr-disabled:hover,
-.flatpickr-day.prevMonthDay,
-.flatpickr-day.nextMonthDay {
+body .flatpickr-calendar .flatpickr-day.flatpickr-disabled,
+body .flatpickr-calendar .flatpickr-day.flatpickr-disabled:hover,
+body .flatpickr-calendar .flatpickr-day.prevMonthDay,
+body .flatpickr-calendar .flatpickr-day.nextMonthDay {
   color: rgba(163, 163, 163, 0.34);
 }
 
