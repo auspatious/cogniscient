@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupByDay } from '../src/mosaic.js';
+import { groupByDay, mergeSelectedItems } from '../src/mosaic.js';
 
 function item({ id, day, cloud, bbox }) {
   const [w, s, e, n] = bbox;
@@ -90,5 +90,30 @@ describe('groupByDay', () => {
   it('ignores items with no datetime', () => {
     const noDate = { id: 'x', properties: {}, geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] } };
     expect(groupByDay([noDate], null)).toEqual([]);
+  });
+});
+
+describe('mergeSelectedItems', () => {
+  it('preserves selected day STAC docs when new search results are empty or disjoint', () => {
+    const sel = [
+      item({ id: 'sel-a', day: '2026-09-10', bbox: [0, 0, 2, 2], cloud: 40 }),
+      item({ id: 'sel-b', day: '2026-09-10', bbox: [1, 0, 3, 2], cloud: 60 }),
+    ];
+    expect(mergeSelectedItems([], sel).map((i) => i.id)).toEqual(['sel-a', 'sel-b']);
+
+    const other = [item({ id: 'other-1', day: '2026-10-01', bbox: [0, 0, 2, 2], cloud: 5 })];
+    const merged = mergeSelectedItems(other, sel);
+    expect(merged.map((i) => i.id)).toEqual(['other-1', 'sel-a', 'sel-b']);
+
+    const groups = groupByDay(merged, [0, 0, 2, 2]);
+    expect(groups.map((g) => g.day)).toEqual(['2026-10-01', '2026-09-10']);
+    expect(groups[1].items.map((i) => i.id)).toEqual(['sel-a', 'sel-b']);
+  });
+
+  it('deduplicates by item id when selected items are already in the search results', () => {
+    const a = item({ id: 'same-id', day: '2026-09-10', bbox: [0, 0, 2, 2], cloud: 10 });
+    const b = item({ id: 'other-id', day: '2026-09-12', bbox: [0, 0, 2, 2], cloud: 20 });
+    const merged = mergeSelectedItems([a, b], [{ ...a }]);
+    expect(merged.map((i) => i.id)).toEqual(['same-id', 'other-id']);
   });
 });
