@@ -6,7 +6,7 @@ import { searchItems, filterItemsByCloud } from './stac.js';
 import { addFootprintLayers, setFootprints, setSelected, setFootprintsVisible } from './footprint-layer.js';
 import { createRectangleDraw } from './rectangle-draw.js';
 import { createPreviewLayer } from './preview-layer.js';
-import { groupByDay } from './mosaic.js';
+import { groupByDay, mergeSelectedItems } from './mosaic.js';
 import { streamComposite, fetchSclGrid, renderRGBA, toBlob, cropBounds, cropToValid, toGeoTIFFBlobAsync } from './export.js';
 import { outputSize } from './overviews.js';
 import { placeLabel, slugify, searchPlaces } from './geocode.js';
@@ -313,6 +313,26 @@ let searchTimer = null;
 let magicSearchActive = false;
 let magicSearchAbort = null;
 let skipMoveSearchUntil = 0;
+
+// Keep a snapshot of the currently selected day's STAC items so zooming out,
+// panning away, changing date ranges, or lowering Max clouds never drops them.
+let pinnedSelectedDay = null;
+let pinnedSelectedItems = [];
+function getPinnedSelectedItems() {
+  if (!state.selectedDay) {
+    pinnedSelectedDay = null;
+    pinnedSelectedItems = [];
+    return [];
+  }
+  const current = state.itemsByDay.find((g) => g.day === state.selectedDay);
+  if (current?.items?.length) {
+    pinnedSelectedDay = state.selectedDay;
+    pinnedSelectedItems = current.items;
+    return current.items;
+  }
+  return pinnedSelectedDay === state.selectedDay ? pinnedSelectedItems : [];
+}
+
 async function runSearch(debounce = false, { force = false } = {}) {
   if (magicSearchActive) return;
   if (debounce) {
@@ -324,8 +344,10 @@ async function runSearch(debounce = false, { force = false } = {}) {
   searchTimer = null;
   if ((!mapReady && !force) || magicSearchActive) return;
   if (map.getZoom() < state.minSearchZoom) {
-    setFootprints(map, []);
-    set({ allItems: [], items: [], itemsByDay: [] });
+    const preserved = getPinnedSelectedItems();
+    const itemsByDay = preserved.length ? groupByDay(preserved, state.drawnBbox) : [];
+    set({ allItems: preserved, items: preserved, itemsByDay });
+    syncFootprints();
     return;
   }
   const b = map.getBounds();
@@ -336,7 +358,7 @@ async function runSearch(debounce = false, { force = false } = {}) {
   try {
     // Always fetch all scenes for the viewport + date range; Max clouds
     // filters client-side instantaneously without re-querying STAC.
-    const allItems = await searchItems({
+    const fetchedAllItems = await searchItems({
       bbox,
       dateFrom: state.dateFrom,
       dateTo: state.dateTo,
@@ -344,7 +366,9 @@ async function runSearch(debounce = false, { force = false } = {}) {
       signal: controller.signal,
     });
     if (controller.signal.aborted) return;
-    const items = filterItemsByCloud(allItems, state.cloudCoverMax);
+    const preserved = getPinnedSelectedItems();
+    const allItems = mergeSelectedItems(fetchedAllItems, preserved);
+    const items = mergeSelectedItems(filterItemsByCloud(fetchedAllItems, state.cloudCoverMax), preserved);
     const itemsByDay = groupByDay(items, state.drawnBbox);
     set({ allItems, items, itemsByDay });
     syncFootprints();
@@ -358,7 +382,8 @@ async function runSearch(debounce = false, { force = false } = {}) {
 }
 
 function applyCloudFilter(maxCloud) {
-  const items = filterItemsByCloud(state.allItems, maxCloud);
+  const preserved = getPinnedSelectedItems();
+  const items = mergeSelectedItems(filterItemsByCloud(state.allItems, maxCloud), preserved);
   const itemsByDay = groupByDay(items, state.drawnBbox);
   set({ cloudCoverMax: maxCloud, items, itemsByDay });
   syncFootprints();

@@ -102,6 +102,25 @@ export function groupByDay(items, drawnBbox) {
 }
 
 /**
+ * Merges `selectedItems` (the currently selected day's STAC docs) into `items`,
+ * deduplicating by `item.id`, so zooming out, panning away, changing date
+ * ranges, or lowering Max clouds never drops the selected scene/day's STAC docs.
+ */
+export function mergeSelectedItems(items, selectedItems) {
+  if (!selectedItems?.length) return items ?? [];
+  const base = items ?? [];
+  const seen = new Set(base.map((it) => it.id));
+  const merged = [...base];
+  for (const it of selectedItems) {
+    if (!seen.has(it.id)) {
+      seen.add(it.id);
+      merged.push(it);
+    }
+  }
+  return merged;
+}
+
+/**
  * % of the drawn box covered by the union of the items' footprints.
  */
 function coveragePct(items, drawnPoly, drawnArea, bboxKey) {
